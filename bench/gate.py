@@ -59,6 +59,7 @@ import tempfile
 import time
 
 from bench import sidecar
+from bench.revisions import resolve_commit
 
 # The caliber. Shared by both arms; 256 requests, a run of about seven seconds.
 # Taken from the block-backend comparison, whose repeated runs are what the
@@ -134,7 +135,8 @@ def checkout(commit: str, dest: str):
     Removed afterwards, including on failure; a worktree left behind by a
     killed process is cleared by the next ``git worktree prune``.
     """
-    r = subprocess.run(["git", "worktree", "add", "--detach", "--quiet", dest, commit])
+    reference = resolve_commit(commit)
+    r = subprocess.run(["git", "worktree", "add", "--detach", "--quiet", dest, reference])
     if r.returncode != 0:
         raise SystemExit(f"gate: could not check out reference commit {commit}")
     try:

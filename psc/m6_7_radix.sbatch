@@ -31,6 +31,7 @@ case $DEVICE in
 esac
 mkdir -p "$OUT" "$TMPDIR"
 cd "$REPO"
+PRE=$(python3 -m bench.revisions "$PRE") || exit 1
 el "node $(hostname), commit $(git rev-parse --short HEAD), pre $PRE, image $(sha256sum "$SIF" | cut -c1-16)"
 el "cpu $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
 el "preflight"; bash psc/preflight.sh "$SIF" "$CACHE" "$GPU" || exit 1

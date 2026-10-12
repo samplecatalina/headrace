@@ -107,6 +107,7 @@ def test_the_checkout_is_removed_even_when_the_measurement_fails(monkeypatch):
         return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(gate.subprocess, "run", fake_run)
+    monkeypatch.setattr(gate, "resolve_commit", lambda revision: revision)
     with pytest.raises(SystemExit):
         with gate.checkout("abc123", "/tmp/ref"):
             raise SystemExit("the arm did not complete")
