@@ -1,8 +1,14 @@
-# mini-serve
+# Headrace
 
 A single-GPU LLM inference engine: continuous batching, paged KV cache, radix prefix cache, chunked prefill, CPU-GPU overlap scheduling, CUDA Graph decode, fused operators, a C++ scheduling core, and two-model speculative decoding.
 
 Written from [mini-sglang](https://github.com/sgl-project/mini-sglang) (pinned at `9a91cfa`), re-implementing its scheduling features and measuring each with an ablation; the C++ core and speculative decoding have no counterpart in it. `docs/design.md` has the design and where it differs from the blueprint; `docs/optimization-log.md` has every measurement next to the prediction written before it, including the ones that were wrong.
+
+**Name.** A headrace is the channel that feeds a mill wheel at the rate the wheel can take, which is the job admission against a KV block budget does here. The repository was named `mini-serve` until October 2026; links to the old name redirect. Only the repository name changed:
+
+- The Python package is still `miniserve`, the C++ core `minicore`, the Docker image `miniserve-dev` and its cache volume `miniserve-cache`; every command below is unchanged.
+- `docs/design.md` still says mini-serve.
+- Files under `results/` and `profiling/` carry the earlier name (for example the `miniserve` and `miniserve-fused` arm labels in the comparison CSVs). They are recorded measurements and are not rewritten.
 
 ## Status
 
