@@ -25,7 +25,8 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "httpx", "pybind11>=2.13"]
+# pyarrow reads the Parquet files of the datasets that workload traces are derived from.
+dev = ["pytest>=8", "httpx", "pybind11>=2.13", "pyarrow>=17"]
 
 [tool.uv]
 package = false

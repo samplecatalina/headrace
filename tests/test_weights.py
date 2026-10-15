@@ -79,3 +79,19 @@ def test_hf_forward_once(qwen3_path, hf_model):
     assert logits.shape == (1, ids.shape[1], hf_model.config.vocab_size)
     assert logits.dtype == torch.bfloat16
     assert torch.isfinite(logits).all()
+
+
+def test_model_registry():
+    import re
+
+    from miniserve.model import weights
+
+    assert weights.MODELS["DR-Tulu-8B"] is weights.DR_TULU_8B
+    assert weights.DR_TULU_8B.repo_id == "rl-research/DR-Tulu-8B"
+    for spec in weights.MODELS.values():
+        assert re.fullmatch(r"[0-9a-f]{40}", spec.revision), spec
+    # DR-Tulu-8B ships its chat template as chat_template.jinja
+    assert "*.jinja" in weights._ALLOW_PATTERNS and "*.jinja" in weights._TOKENIZER_PATTERNS
+    assert "*.safetensors" not in weights._TOKENIZER_PATTERNS
+    with pytest.raises(ValueError, match="DR-Tulu-8B"):
+        weights.spec_for("9B")

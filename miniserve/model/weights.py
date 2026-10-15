@@ -24,30 +24,40 @@ class ModelSpec:
 QWEN3_0_6B = ModelSpec("Qwen/Qwen3-0.6B", "c1899de289a04d12100db370d81485cdf75e47ca")
 QWEN3_1_7B = ModelSpec("Qwen/Qwen3-1.7B", "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e")
 QWEN3_8B = ModelSpec("Qwen/Qwen3-8B", "b968826d9c46dd6066d109eabc6255188de91218")
+# A Qwen3-8B fine-tune for deep research (search, browse, cite); same config and
+# vocabulary as Qwen3-8B. Its chat template ships as a separate chat_template.jinja.
+DR_TULU_8B = ModelSpec("rl-research/DR-Tulu-8B", "80181f15805fe8532efe24ec233717678fd66588")
 
-# The size of a model is how it is named everywhere a command line mentions one.
-MODELS = {"0.6B": QWEN3_0_6B, "1.7B": QWEN3_1_7B, "8B": QWEN3_8B}
+# The name a command line uses for a model: its size for the Qwen3 base models,
+# the repository name for anything else.
+MODELS = {"0.6B": QWEN3_0_6B, "1.7B": QWEN3_1_7B, "8B": QWEN3_8B, "DR-Tulu-8B": DR_TULU_8B}
 
-_ALLOW_PATTERNS = ["*.json", "*.safetensors", "*.txt"]
+# Configuration, tokenizer and chat template; the weights come on top.
+_TOKENIZER_PATTERNS = ["*.json", "*.txt", "*.jinja"]
+_ALLOW_PATTERNS = _TOKENIZER_PATTERNS + ["*.safetensors"]
 
 
 def spec_for(name: str) -> ModelSpec:
-    """The pinned snapshot of a model named by its size, e.g. ``0.6B``."""
+    """The pinned snapshot of a registered model, e.g. ``0.6B`` or ``DR-Tulu-8B``."""
     try:
         return MODELS[name]
     except KeyError:
         raise ValueError(f"unknown model {name!r}, expected one of {sorted(MODELS)}") from None
 
 
-def model_path(spec: ModelSpec = QWEN3_0_6B, download: bool = False) -> Path:
-    """Local snapshot directory of ``spec``; downloads it only if ``download``."""
+def model_path(spec: ModelSpec = QWEN3_0_6B, download: bool = False, weights: bool = True) -> Path:
+    """Local snapshot directory of ``spec``; downloads it only if ``download``.
+
+    With ``weights=False`` only the configuration and tokenizer files are fetched
+    (a few MB), which is all that tokenizing a workload needs.
+    """
     from huggingface_hub import snapshot_download
 
     return Path(
         snapshot_download(
             spec.repo_id,
             revision=spec.revision,
-            allow_patterns=_ALLOW_PATTERNS,
+            allow_patterns=_ALLOW_PATTERNS if weights else _TOKENIZER_PATTERNS,
             local_files_only=not download,
         )
     )
