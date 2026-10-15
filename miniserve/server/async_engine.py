@@ -13,6 +13,18 @@ A single coroutine on the loop (the "pump") detokenizes them in one backend
 call per batch and pushes the text to each request's stream. Tokens kept
 across a preemption are not sent twice: the engine thread remembers how many
 tokens of each request it has already handed over.
+
+A request with stop strings is detokenized one token at a time (several items
+of the same key in one backend call, processed in order), so the pump knows
+which token completes a stop string. There the output ends: the pump pushes the
+final output, aborts the request in the engine, and drops whatever the engine
+still sends for it (steps it ran before the abort reached it, and the abort's
+own echo). Aborting returns the request's blocks through the same path as a
+finished request, whose full blocks go into the prefix cache first, so the
+next call of an agent still finds this one's prompt and output there.
+
+With a request log, the pump writes one record per finished request (see
+``miniserve/server/request_log.py``).
 """
 
 from __future__ import annotations
@@ -21,12 +33,14 @@ import asyncio
 import logging
 import queue
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from miniserve.engine.engine import Engine
 from miniserve.engine.request import Request, RequestState, SamplingParams
+from miniserve.server.stop import StopMatcher
 from miniserve.server.tokenizer import DetokenizeItem, TokenizerBackend
 
 log = logging.getLogger(__name__)
@@ -44,6 +58,7 @@ class StreamOutput:
     num_prompt_tokens: int = 0
     num_output_tokens: int = 0  # tokens generated so far
     error: str | None = None
+    stop_reason: str | None = None  # the stop string that ended the request, if one did
 
 
 class RequestStream:
@@ -51,11 +66,29 @@ class RequestStream:
 
     _DISCONNECTED = object()
 
-    def __init__(self, prompt_ids: list[int], params: SamplingParams):
+    def __init__(
+        self,
+        prompt_ids: list[int],
+        params: SamplingParams,
+        stop: tuple[str, ...] = (),
+        include_stop: bool = False,
+        record: dict | None = None,
+    ):
         self.prompt_ids = prompt_ids
         self.params = params
         self.finished = False
         self._queue: asyncio.Queue = asyncio.Queue()
+        self.matcher = StopMatcher(stop, include_stop) if stop else None
+        self.stopped = False  # ended by a stop string; later engine updates are dropped
+        # Request log: the caller's fields, completed by the pump; None when not logging.
+        self.record = record
+        self.output_ids: list[int] = []
+        self.t_arrival = time.monotonic()
+        self.wall_arrival = time.time()
+        self.t_first_token: float | None = None
+        self.cached_tokens: int | None = None  # at the first output token
+        self.preemptions = 0
+        self.seed: int | None = None
 
     def _push(self, out: StreamOutput) -> None:
         self._queue.put_nowait(out)
@@ -104,6 +137,10 @@ class _Update:
     finish_reason: str | None
     num_output_tokens: int
     error: str | None = None
+    # Engine-side facts for the request log, read on the engine thread.
+    cached_tokens: int = 0
+    preemptions: int = 0
+    seed: int | None = None
 
 
 class _Live:
@@ -120,9 +157,10 @@ class _Live:
 class AsyncEngine:
     """Owns the engine thread and the detokenization pump. Create and use it on one event loop."""
 
-    def __init__(self, engine: Engine, tokenizer: TokenizerBackend):
+    def __init__(self, engine: Engine, tokenizer: TokenizerBackend, request_log=None):
         self.engine = engine  # touched only by the engine thread once started
         self.tokenizer = tokenizer
+        self.request_log = request_log  # a RequestLog, or None
         self.dead: BaseException | None = None
         # Test hook, called on the engine thread after every step with (async_engine, batch).
         self.step_hook: Callable | None = None
@@ -160,9 +198,24 @@ class AsyncEngine:
                 pass
             self._pump_task = None
         self.tokenizer.close()
+        if self.request_log is not None:
+            self.request_log.close()
 
-    def submit(self, prompt_ids: list[int], params: SamplingParams) -> RequestStream:
-        stream = RequestStream(prompt_ids, params)
+    def submit(
+        self,
+        prompt_ids: list[int],
+        params: SamplingParams,
+        *,
+        stop: tuple[str, ...] = (),
+        include_stop: bool = False,
+        record: dict | None = None,
+    ) -> RequestStream:
+        """Start a request. ``stop``: stop strings; ``record``: fields of its request-log line."""
+        if self.request_log is None:
+            record = None
+        elif record is None:
+            record = {}
+        stream = RequestStream(prompt_ids, params, stop, include_stop, record)
         self._send(_Add(stream))
         return stream
 
@@ -187,28 +240,104 @@ class AsyncEngine:
             updates = await self._updates.get()
             while not self._updates.empty():  # catch up on a backlog in one backend call
                 updates.extend(self._updates.get_nowait())
+            # After a stop string ended a request, whatever the engine still sends for it is dropped.
+            updates = [u for u in updates if not u.stream.stopped]
+            items: list[DetokenizeItem] = []
+            spans = []  # per update: (first item, number of items)
+            for u in updates:
+                ids, done = self._text_ids(u), u.finish_reason is not None
+                if u.stream.matcher is None or len(ids) <= 1:
+                    spans.append((len(items), 1))
+                    items.append(DetokenizeItem(u.stream, ids, done))
+                else:  # one item per token, so the token completing a stop string is known
+                    spans.append((len(items), len(ids)))
+                    items.extend(DetokenizeItem(u.stream, [t], done and i == len(ids) - 1) for i, t in enumerate(ids))
             try:
-                texts = await self.tokenizer.detokenize(
-                    [DetokenizeItem(u.stream, self._text_ids(u), u.finish_reason is not None) for u in updates]
-                )
+                texts = await self.tokenizer.detokenize(items)
             except Exception as e:  # a tokenizer failure ends the affected requests, not the server
                 log.exception("detokenization failed")
-                texts = [""] * len(updates)
+                texts = [""] * len(items)
                 for u in updates:
                     if u.finish_reason is None:
                         self.abort(u.stream)  # stop generating for a request that has just ended
                     u.finish_reason, u.error = "error", f"detokenization failed: {e!r}"
-            for u, text in zip(updates, texts):
-                u.stream._push(
-                    StreamOutput(
-                        text=text,
-                        token_ids=u.new_ids,
-                        finish_reason=u.finish_reason,
-                        num_prompt_tokens=len(u.stream.prompt_ids),
-                        num_output_tokens=u.num_output_tokens,
-                        error=u.error,
-                    )
+            ended = []  # streams a stop string ended in this batch; their decoding state must go
+            for u, (first, n) in zip(updates, spans):
+                if u.stream.stopped:  # a stop string ended it in an earlier update of this batch
+                    continue
+                parts = texts[first : first + n]
+                out = StreamOutput(
+                    text="".join(parts),
+                    token_ids=u.new_ids,
+                    finish_reason=u.finish_reason,
+                    num_prompt_tokens=len(u.stream.prompt_ids),
+                    num_output_tokens=u.num_output_tokens,
+                    error=u.error,
                 )
+                if u.stream.matcher is not None and u.error is None:
+                    self._match_stop(u, parts, out)
+                    if u.stream.stopped and u.finish_reason is None:
+                        self.abort(u.stream)
+                        ended.append(u.stream)
+                self._note(u, out)
+                u.stream._push(out)
+            if ended:
+                await self.tokenizer.detokenize([DetokenizeItem(st, [], True) for st in ended])
+
+    @staticmethod
+    def _match_stop(u: _Update, parts: list[str], out: StreamOutput) -> None:
+        """Feed this update's text to the request's stop matcher; end the output at a match."""
+        m = u.stream.matcher
+        emitted = []
+        ids = AsyncEngine._text_ids(u)
+        for i, part in enumerate(parts):
+            text, stop = m.feed(part)
+            emitted.append(text)
+            if stop is not None:
+                u.stream.stopped = True
+                kept = u.new_ids[: i + 1] if ids else []
+                out.text = "".join(emitted)
+                out.token_ids = kept
+                out.num_output_tokens = u.num_output_tokens - len(u.new_ids) + len(kept)
+                out.finish_reason = "stop"
+                out.stop_reason = stop
+                return
+        if u.finish_reason is not None:
+            emitted.append(m.flush())
+        out.text = "".join(emitted)
+
+    def _note(self, u: _Update, out: StreamOutput) -> None:
+        """Request-log bookkeeping of one output; writes the record when the request ends."""
+        st = u.stream
+        if u.seed is not None:  # updates from the engine thread's own failure paths carry no engine facts
+            st.preemptions, st.seed = u.preemptions, u.seed
+        if out.token_ids and st.t_first_token is None:
+            st.t_first_token = time.monotonic()
+            st.cached_tokens = u.cached_tokens
+        if st.record is None:
+            return
+        st.output_ids.extend(out.token_ids)
+        if out.finish_reason is None:
+            return
+        p = st.params
+        st.record.update(
+            t_arrival=st.t_arrival,
+            wall_arrival=st.wall_arrival,
+            t_first_token=st.t_first_token,
+            t_finish=time.monotonic(),
+            prompt_ids=st.prompt_ids,
+            output_ids=st.output_ids,
+            finish_reason=out.finish_reason,
+            stop_reason=out.stop_reason,
+            truncated_chars=st.matcher.truncated_chars if st.matcher is not None and st.stopped else 0,
+            error=out.error,
+            engine_sampling=dict(temperature=p.temperature, top_p=p.top_p, top_k=p.top_k,
+                                 max_new_tokens=p.max_new_tokens, seed=st.seed),
+            cached_tokens=st.cached_tokens,
+            preemptions=st.preemptions,
+            usage=dict(prompt_tokens=out.num_prompt_tokens, completion_tokens=out.num_output_tokens),
+        )
+        self.request_log.write(st.record)
 
     @staticmethod
     def _text_ids(u: _Update) -> list[int]:
@@ -249,7 +378,7 @@ class AsyncEngine:
                         finish = "stop" if r.output_ids[-1] in r.params.stop_token_ids else "length"
                         self._forget(live)
                     if new or finish:  # a prefill chunk short of the end produces nothing yet
-                        updates.append(_Update(live.stream, new, finish, live.sent))
+                        updates.append(self._update(live, new, finish))
                 self._publish(updates)
                 if self.step_hook is not None:
                     self.step_hook(self, batch)
@@ -284,7 +413,7 @@ class AsyncEngine:
                 return  # finished already, or never admitted
             eng.abort(live.req.rid)
             self._forget(live)
-            self._publish([_Update(cmd.stream, [], "abort", live.sent)])
+            self._publish([self._update(live, [], "abort")])
         elif isinstance(cmd, _Call):
             try:
                 result = cmd.fn(eng)
@@ -294,6 +423,12 @@ class AsyncEngine:
                 self._loop.call_soon_threadsafe(_set_result, cmd.future, result)
         else:
             raise TypeError(f"unknown command {cmd!r}")
+
+    @staticmethod
+    def _update(live: _Live, new: list[int], finish: str | None) -> _Update:
+        r = live.req
+        return _Update(live.stream, new, finish, live.sent, cached_tokens=r.num_cached_tokens,
+                       preemptions=r.num_preemptions, seed=r.seed)
 
     def _forget(self, live: _Live) -> None:
         del self._live[live.stream]

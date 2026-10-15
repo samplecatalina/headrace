@@ -24,7 +24,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from miniserve.server.async_engine import AsyncEngine, ClientDisconnected, EngineDead, RequestStream, StreamOutput
-from miniserve.server.protocol import ChatCompletionRequest, CompletionRequest, ProtocolError, sampling_params
+from miniserve.server.protocol import (
+    ChatCompletionRequest,
+    CompletionRequest,
+    ProtocolError,
+    sampling_params,
+    stop_strings,
+)
 from miniserve.server.stats import EngineStats
 
 # Status for a response nobody reads because the client went away (nginx convention).
@@ -42,10 +48,13 @@ def build_app(
     context_len: int,
     stop_token_ids: frozenset[int],
     server_info: dict | None = None,
+    sampling_defaults: dict | None = None,
 ) -> FastAPI:
     """``context_len``: bound on prompt + output tokens of one request (model context and KV pool).
     ``server_info``: the effective configuration, taken before the engine thread starts
-    and served as it was; it does not change while the server runs."""
+    and served as it was; it does not change while the server runs.
+    ``sampling_defaults``: temperature / top_p / top_k for parameters a request leaves
+    out (None: OpenAI's)."""
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -111,18 +120,29 @@ def build_app(
     @app.post("/v1/chat/completions")
     async def chat_completions(req: ChatCompletionRequest, request: Request):
         prompt_ids = await engine.tokenizer.encode(req.chat(), req.chat_template_kwargs)
-        return await _generate(req, request, prompt_ids, chat=True)
+        return await _generate(req, request, prompt_ids, chat=True, route="/v1/chat/completions")
 
     @app.post("/v1/completions")
     async def completions(req: CompletionRequest, request: Request):
         prompt_ids = await engine.tokenizer.encode(req.prompt)
-        return await _generate(req, request, prompt_ids, chat=False)
+        return await _generate(req, request, prompt_ids, chat=False, route="/v1/completions")
 
-    async def _generate(req, request: Request, prompt_ids: list[int], chat: bool):
-        params = sampling_params(req, len(prompt_ids), context_len, stop_token_ids)
-        stream = engine.submit(prompt_ids, params)
-        watcher = asyncio.create_task(_watch_disconnect(request, stream, engine))
+    async def _generate(req, request: Request, prompt_ids: list[int], chat: bool, route: str):
+        params = sampling_params(req, len(prompt_ids), context_len, stop_token_ids, sampling_defaults)
+        stop = stop_strings(req)
         fmt = _Format(chat, req.model or model_name)
+        record = dict(
+            id=fmt.id,
+            route=route,
+            model=req.model,
+            request_sampling=dict(
+                temperature=req.temperature, top_p=req.top_p, top_k=req.top_k, max_tokens=req.max_tokens,
+                seed=req.seed, stop=list(stop), include_stop_str_in_output=req.include_stop_str_in_output,
+                ignore_eos=req.ignore_eos,
+            ),
+        )
+        stream = engine.submit(prompt_ids, params, stop=stop, include_stop=req.include_stop_str_in_output, record=record)
+        watcher = asyncio.create_task(_watch_disconnect(request, stream, engine))
         if req.stream:
             include_usage = req.stream_options is not None and req.stream_options.include_usage
             return StreamingResponse(_sse(stream, watcher, fmt, include_usage), media_type="text/event-stream")
@@ -143,7 +163,7 @@ def build_app(
                     yield _event(fmt.chunk(out.text, None, first))
                     first = False
                 if out.finish_reason is not None:
-                    yield _event(fmt.chunk("", out.finish_reason, first))
+                    yield _event(fmt.chunk("", out.finish_reason, first, out.stop_reason))
                     if include_usage:
                         yield _event(fmt.usage_chunk(out))
                     break
@@ -209,7 +229,7 @@ class _Format:
         obj = ("chat.completion.chunk" if streaming else "chat.completion") if self.chat else "text_completion"
         return dict(id=self.id, object=obj, created=self.created, model=self.model, choices=choices)
 
-    def chunk(self, text: str, finish_reason: str | None, first: bool) -> dict:
+    def chunk(self, text: str, finish_reason: str | None, first: bool, stop_reason: str | None = None) -> dict:
         if self.chat:
             delta = {"role": "assistant"} if first else {}
             if text or first:
@@ -217,6 +237,8 @@ class _Format:
             choice = dict(index=0, delta=delta, finish_reason=finish_reason)
         else:
             choice = dict(index=0, text=text, finish_reason=finish_reason)
+        if finish_reason is not None:
+            choice["stop_reason"] = stop_reason  # vLLM's extension: the stop string that matched
         return self._envelope([choice], streaming=True)
 
     def usage_chunk(self, last: StreamOutput) -> dict:
@@ -227,6 +249,7 @@ class _Format:
             choice = dict(index=0, message={"role": "assistant", "content": text}, finish_reason=last.finish_reason)
         else:
             choice = dict(index=0, text=text, finish_reason=last.finish_reason)
+        choice["stop_reason"] = last.stop_reason
         return self._envelope([choice], streaming=False) | {"usage": _usage(last)}
 
 

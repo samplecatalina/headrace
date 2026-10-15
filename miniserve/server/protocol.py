@@ -6,9 +6,17 @@ engine's ``SamplingParams`` defaults to 0, greedy), ``max_tokens`` defaults to
 Parameters the engine does not implement are rejected rather than silently
 ignored, since ignoring them would return output the client did not ask for.
 
-Two extensions shared with vLLM and SGLang: ``ignore_eos`` (generate exactly
-``max_tokens`` tokens, as benchmarks with fixed output lengths need) and
-``chat_template_kwargs`` (e.g. ``{"enable_thinking": false}`` for Qwen3).
+Stop strings are matched on the text, not by the engine: generation ends at
+the token that completes the first one. ``include_stop_str_in_output`` (vLLM)
+keeps the matched string in the returned text; by default it is cut off, as in
+the OpenAI API.
+
+Extensions shared with vLLM and SGLang: ``ignore_eos`` (generate exactly
+``max_tokens`` tokens, as benchmarks with fixed output lengths need),
+``chat_template_kwargs`` (e.g. ``{"enable_thinking": false}`` for Qwen3),
+``include_stop_str_in_output`` and ``top_k`` (0 or -1: no limit). Sampling
+parameters a client leaves out take the OpenAI defaults, or, if the server is
+started with the model's defaults, the model's ``generation_config.json``.
 """
 
 from __future__ import annotations
@@ -22,6 +30,12 @@ class ProtocolError(ValueError):
     """A request the server cannot serve as asked; answered with HTTP 400."""
 
 
+MAX_STOP_STRINGS = 16
+MAX_STOP_CHARS = 512
+# Defaults of sampling parameters a request leaves out (OpenAI's).
+OPENAI_SAMPLING_DEFAULTS = {"temperature": 1.0, "top_p": 1.0, "top_k": 0}
+
+
 class StreamOptions(BaseModel):
     include_usage: bool = False
 
@@ -32,12 +46,15 @@ class _GenerationRequest(BaseModel):
     temperature: float | None = None
     top_p: float | None = None
     seed: int | None = None
+    top_k: int | None = None
     stream: bool = False
     stream_options: StreamOptions | None = None
     ignore_eos: bool = False
+    stop: str | list[str] | None = None
+    include_stop_str_in_output: bool = False
     # Accepted only at their no-op values.
     n: int | None = None
-    stop: str | list[str] | None = None
+    repetition_penalty: float | None = None
     presence_penalty: float | None = None
     frequency_penalty: float | None = None
     logprobs: bool | int | None = None
@@ -86,8 +103,8 @@ def check_supported(req: _GenerationRequest) -> None:
     unsupported = []
     if req.n not in (None, 1):
         unsupported.append("n > 1")
-    if req.stop not in (None, "", []):
-        unsupported.append("stop")
+    if req.repetition_penalty not in (None, 1):
+        unsupported.append("repetition_penalty")
     if req.presence_penalty not in (None, 0):
         unsupported.append("presence_penalty")
     if req.frequency_penalty not in (None, 0):
@@ -98,17 +115,32 @@ def check_supported(req: _GenerationRequest) -> None:
         raise ProtocolError(f"not supported: {', '.join(unsupported)}")
 
 
+def stop_strings(req: _GenerationRequest) -> tuple[str, ...]:
+    """The request's stop strings: empty ones dropped, duplicates removed, order kept."""
+    stop = [req.stop] if isinstance(req.stop, str) else list(req.stop or [])
+    out = tuple(dict.fromkeys(s for s in stop if s))
+    if len(out) > MAX_STOP_STRINGS:
+        raise ProtocolError(f"at most {MAX_STOP_STRINGS} stop strings, got {len(out)}")
+    if any(len(s) > MAX_STOP_CHARS for s in out):
+        raise ProtocolError(f"a stop string may have at most {MAX_STOP_CHARS} characters")
+    return out
+
+
 def sampling_params(
     req: ChatCompletionRequest | CompletionRequest,
     num_prompt_tokens: int,
     context_len: int,
     stop_token_ids: frozenset[int],
+    defaults: dict | None = None,
 ) -> SamplingParams:
     """Engine parameters of a request whose prompt is ``num_prompt_tokens`` long.
 
     ``context_len`` bounds prompt + output: the smaller of the model's context
     and the KV pool, so an accepted request always fits the pool on its own.
+    ``defaults``: temperature / top_p / top_k for parameters the request leaves
+    out (OpenAI's when None).
     """
+    d = OPENAI_SAMPLING_DEFAULTS | (defaults or {})
     check_supported(req)
     if num_prompt_tokens == 0:
         raise ProtocolError("empty prompt")
@@ -124,13 +156,17 @@ def sampling_params(
         raise ProtocolError(
             f"prompt ({num_prompt_tokens} tokens) + max_tokens ({max_tokens}) exceeds the context of {context_len}"
         )
+    top_k = d["top_k"] if req.top_k is None else req.top_k
+    if top_k < -1:
+        raise ProtocolError(f"top_k must be >= 1, or 0 / -1 for no limit, got {top_k}")
     try:
         return SamplingParams(
             max_new_tokens=max_tokens,
             stop_token_ids=frozenset() if req.ignore_eos else stop_token_ids,
-            temperature=1.0 if req.temperature is None else req.temperature,
-            top_p=1.0 if req.top_p is None else req.top_p,
+            temperature=d["temperature"] if req.temperature is None else req.temperature,
+            top_p=d["top_p"] if req.top_p is None else req.top_p,
             seed=None if req.seed is None else req.seed & 0xFFFFFFFF,  # OpenAI seeds are any integer
+            top_k=max(top_k, 0),
         )
     except ValueError as e:
         raise ProtocolError(str(e)) from None

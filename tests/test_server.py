@@ -28,7 +28,15 @@ import pytest
 
 from miniserve.engine.request import RequestState, SamplingParams
 from miniserve.server.async_engine import AsyncEngine, EngineDead
-from miniserve.server.protocol import ChatCompletionRequest, CompletionRequest, ProtocolError, sampling_params
+from miniserve.server.protocol import (
+    ChatCompletionRequest,
+    CompletionRequest,
+    ProtocolError,
+    sampling_params,
+    stop_strings,
+)
+from miniserve.server.request_log import RequestLog
+from miniserve.server.stop import StopMatcher
 from miniserve.server.tokenizer import REPLACEMENT_CHAR, DetokenizeItem, IncrementalDetokenizer, ThreadPoolTokenizer
 from test_engine import TOY_STOP, TOY_VOCAB, _toy_engine, _toy_generate
 
@@ -145,11 +153,86 @@ def test_openai_mapping():
     sampling_params(_chat(n=1, stop=[], presence_penalty=0, frequency_penalty=0, logprobs=False), 10, 100, QWEN_STOP)
 
 
+def test_stop_strings_and_new_parameters():
+    assert stop_strings(_chat(stop="</call>")) == ("</call>",)
+    assert stop_strings(_chat(stop=["</call_tool>", "", "</call>", "</call_tool>"])) == ("</call_tool>", "</call>")
+    assert stop_strings(_chat()) == () and stop_strings(_chat(stop=[])) == ()
+    for bad in (dict(stop=[f"x{i}" for i in range(17)]), dict(stop=["x" * 513])):
+        with pytest.raises(ProtocolError):
+            stop_strings(_chat(**bad))
+    # the agent's request: stop strings with include_stop_str_in_output, no top_k / penalty
+    req = CompletionRequest(prompt="x", stop=["</call_tool>"], include_stop_str_in_output=True,
+                            repetition_penalty=1.0, temperature=1.0, top_p=1.0)
+    assert req.include_stop_str_in_output and sampling_params(req, 10, 100, QWEN_STOP).top_k == 0
+    for k, want in ((None, 0), (0, 0), (-1, 0), (20, 20)):
+        assert sampling_params(_chat(top_k=k), 10, 100, QWEN_STOP).top_k == want
+
+
+def test_model_sampling_defaults():
+    model = {"temperature": 0.6, "top_p": 0.95, "top_k": 20}
+    p = sampling_params(_chat(), 10, 100, QWEN_STOP, model)
+    assert (p.temperature, p.top_p, p.top_k) == (0.6, 0.95, 20)
+    p = sampling_params(_chat(temperature=1.0, top_p=1.0), 10, 100, QWEN_STOP, model)  # given ones win
+    assert (p.temperature, p.top_p, p.top_k) == (1.0, 1.0, 20)
+    p = sampling_params(_chat(top_k=-1), 10, 100, QWEN_STOP, model)
+    assert p.top_k == 0
+
+
+# --------------------------------------------------------------------------- stop strings (text level)
+
+
+def _feed_all(m: StopMatcher, parts):
+    out, stop = [], None
+    for i, part in enumerate(parts):
+        text, stop = m.feed(part)
+        out.append(text)
+        if stop is not None:
+            return "".join(out), stop, i
+    return "".join(out) + m.flush(), None, None
+
+
+@pytest.mark.parametrize("include", [False, True])
+def test_stop_matcher_across_tokens(include):
+    parts = ["Plan", ".</", "call", "_tool", ">\n", "more"]
+    text, stop, i = _feed_all(StopMatcher(("</call_tool>",), include), parts)
+    assert stop == "</call_tool>" and i == 4  # the token ">\n" completes it
+    assert text == ("Plan.</call_tool>" if include else "Plan.")
+
+
+def test_stop_matcher_holds_back_only_possible_starts():
+    m = StopMatcher(("</call_tool>",), include=False)
+    assert m.feed("a <") == ("a ", None)  # "<" might start the stop string
+    assert m.feed("b") == ("<b", None)  # it did not
+    assert m.feed("x</ca") == ("x", None)
+    assert m.feed("t") == ("</cat", None)
+    assert m.flush() == ""
+    m = StopMatcher(("</call_tool>",), include=True)
+    assert m.feed("x</ca") == ("x</ca", None)  # nothing held when the match is kept anyway
+
+
+def test_stop_matcher_earliest_and_within_one_increment():
+    m = StopMatcher(("</call_tool>", "</call>", "ab"), include=False)
+    text, stop = m.feed('<call_tool name="g">q</call> then ab')
+    assert (text, stop) == ('<call_tool name="g">q', "</call>")
+    assert m.truncated_chars == len(" then ab")
+    m = StopMatcher(("bc", "abcd"), include=True)  # "bc" ends first
+    assert m.feed("xabcd") == ("xabc", "bc")
+    m = StopMatcher(("ab", "xab"), include=True)  # same end: the longer one
+    assert m.feed("xab") == ("xab", "xab")
+
+
+def test_stop_matcher_never_matching_passes_text_through():
+    parts = ["Hello", " <", "wor", "ld", "> <", "/"]
+    text, stop, _ = _feed_all(StopMatcher(("</call_tool>", "</call>"), False), parts)
+    assert stop is None and text == "".join(parts)
+
+
 @pytest.mark.parametrize(
     "kw, prompt_len",
     [
         (dict(n=2), 10),
-        (dict(stop=["\n"]), 10),
+        (dict(repetition_penalty=1.1), 10),
+        (dict(top_k=-2), 10),
         (dict(presence_penalty=0.5), 10),
         (dict(frequency_penalty=0.1), 10),
         (dict(logprobs=True), 10),
@@ -363,13 +446,204 @@ def test_engine_failure_ends_streams_and_refuses_new_requests():
     asyncio.run(run())
 
 
+# --------------------------------------------------------------------------- stop strings and the request log (toy model)
+
+
+def _toy_text(ids) -> str:
+    return "".join(f"<{t}>" for t in ids)
+
+
+def _greedy(n=12):
+    return SamplingParams(n, frozenset({TOY_STOP}))
+
+
+def _cutting_stop(prompt, n=12, at=3):
+    """A stop string that ends inside the text of the output token at index ``at``: '<x><y'."""
+    ids = _toy_generate(prompt, _greedy(n))
+    assert len(ids) > at + 1 and TOY_STOP not in ids[: at + 1], ids
+    return ids, f"<{ids[at - 1]}><{ids[at]}"
+
+
+@pytest.mark.parametrize("include", [False, True])
+@pytest.mark.parametrize("overlap", [False, True])
+def test_stop_string_ends_the_request(include, overlap, tmp_path):
+    prompt = [5, 9, 13, 2, 7]
+
+    async def run():
+        ae = _toy_async(overlap=overlap)
+        ae.request_log = RequestLog(tmp_path / "req.jsonl")
+        await ae.start()
+        ids, stop = _cutting_stop(prompt, n=200)
+        st = ae.submit(prompt, _greedy(200), stop=("never", stop), include_stop=include, record={"id": "r1"})
+        got, text, last = await _drain(st)
+        assert got == ids[:4] and last.num_output_tokens == 4
+        assert (last.finish_reason, last.stop_reason) == ("stop", stop)
+        full = _toy_text(ids[:4])
+        assert text == (full[: full.index(stop) + len(stop)] if include else full[: full.index(stop)])
+        # The abort was queued before this call, so the engine has dropped the request by now and
+        # returned its blocks (with overlap, one launched step may still be waiting to be read back).
+        dropped = await ae.call(lambda eng: (len(eng.requests), eng.runner.kv.num_idle_blocks()))
+        assert dropped == (0, 64), dropped
+        await asyncio.sleep(0.05)  # whatever the engine still sent for it must not reach the stream
+        assert st._queue.empty()
+        await _assert_idle_and_clean(ae)
+        await ae.stop()
+        rows = [json.loads(line) for line in (tmp_path / "req.jsonl").read_text().splitlines()]
+        assert len(rows) == 1 and rows[0]["id"] == "r1"
+        r = rows[0]
+        assert r["prompt_ids"] == prompt and r["output_ids"] == ids[:4] and r["finish_reason"] == "stop"
+        assert r["stop_reason"] == stop and r["truncated_chars"] == 1  # the '>' of the last token
+        assert r["usage"] == {"prompt_tokens": 5, "completion_tokens": 4} and r["preemptions"] == 0
+        assert r["t_arrival"] <= r["t_first_token"] <= r["t_finish"] and r["engine_sampling"]["seed"] is not None
+
+    asyncio.run(run())
+
+
+def test_stop_string_in_a_backlog_of_updates():
+    """The pump merges a backlog of steps into one batch: once a stop string matched in
+    one update of a request, its later updates in the same batch are dropped too."""
+    from miniserve.server.async_engine import RequestStream, _Abort, _Update
+
+    async def run():
+        ae = _toy_async()
+        ae._loop, ae._updates = asyncio.get_running_loop(), asyncio.Queue()
+        pump = asyncio.create_task(ae._pump())
+        st = RequestStream([1, 2], _greedy(10), stop=("<7><8",))
+        ae._updates.put_nowait([_Update(st, [5, 7], None, 2), _Update(st, [8, 9], None, 4), _Update(st, [3], None, 5)])
+        got, text, last = await _drain(st)
+        await asyncio.sleep(0.01)
+        assert not pump.done(), pump.exception()  # the pump survives the rest of the batch
+        pump.cancel()
+        aborts = []
+        while (cmd := ae._get_nowait()) is not None:
+            aborts.append(isinstance(cmd, _Abort) and cmd.stream is st)
+        return got, text, last, st._queue.empty(), aborts
+
+    got, text, last, empty, aborts = asyncio.run(run())
+    assert got == [5, 7, 8] and text == "<5>" and (last.finish_reason, last.num_output_tokens) == ("stop", 3)
+    assert empty and aborts == [True]
+
+
+def test_stop_string_never_matching_changes_nothing():
+    rng = random.Random(7)
+
+    async def run():
+        ae = _toy_async(num_blocks=16)
+        await ae.start()
+        reqs = _toy_requests(rng, 12, 16 * 4)
+        streams = [ae.submit(p, params, stop=("<999>",)) for p, params in reqs]
+        for (prompt, params), st in zip(reqs, streams):
+            ids, text, last = await _drain(st)
+            assert ids == _toy_generate(prompt, params, params.seed)
+            text_ids = ids[:-1] if last.finish_reason == "stop" else ids
+            assert text == _toy_text(text_ids) and last.stop_reason is None
+        await _assert_idle_and_clean(ae)
+        await ae.stop()
+
+    asyncio.run(run())
+
+
+def test_stop_string_on_the_last_token_and_before_eos():
+    prompt = [5, 9, 13, 2, 7]
+    ids = _toy_generate(prompt, _greedy(4))
+
+    async def run():
+        ae = _toy_async()
+        await ae.start()
+        # completed by the very token at the length limit: the engine ended it as well
+        got, text, last = await _drain(ae.submit(prompt, _greedy(4), stop=(f"<{ids[3]}>",)))
+        assert got == ids and (last.finish_reason, last.stop_reason) == ("stop", f"<{ids[3]}>")
+        assert text == _toy_text(ids[:3])
+        await _assert_idle_and_clean(ae)
+        await ae.stop()
+
+    asyncio.run(run())
+
+
+def test_prefix_cache_keeps_a_stopped_request():
+    """An agent's next call extends this call's prompt and output: aborting at the stop
+    string must leave both in the prefix cache."""
+    prompt = list(range(1, 25))  # 6 blocks of 4
+
+    async def run():
+        ae = _toy_async(num_blocks=64, block_size=4)
+        await ae.start()
+        ids, stop = _cutting_stop(prompt, n=20, at=10)
+        got, _, _ = await _drain(ae.submit(prompt, _greedy(20), stop=(stop,)))
+        assert got == ids[:11]
+        _, _, last = await _drain(ae.submit(prompt + got + [3, 3], _greedy(2)))
+        cached = await ae.call(lambda eng: eng.scheduler.stats)
+        await ae.stop()
+        return cached
+
+    stats = asyncio.run(run())
+    # the second request found more than the first one's prompt: blocks of its output too
+    assert stats["first_cached"] > 24, stats
+
+
+def test_request_log_rows_for_every_ending(tmp_path):
+    async def run():
+        ae = _toy_async(max_running=1)
+        ae.request_log = RequestLog(tmp_path / "log.jsonl")
+        await ae.start()
+        a = ae.submit([1, 2, 3], _greedy(30), record={"id": "a"})
+        b = ae.submit([4, 5, 6], _greedy(30), record={"id": "b"})  # waits behind a
+        ae.abort(b)
+        await _drain(a)
+        _, _, lb = await _drain(b)
+        assert lb.finish_reason == "abort"
+        c = ae.submit([7, 8], _greedy(3))  # no record given: logged with what the pump knows
+        await _drain(c)
+        await ae.stop()
+        return [json.loads(line) for line in (tmp_path / "log.jsonl").read_text().splitlines()]
+
+    rows = asyncio.run(run())
+    assert sorted(r.get("id", "-") for r in rows) == ["-", "a", "b"]
+    by = {r.get("id", "-"): r for r in rows}
+    assert by["b"]["finish_reason"] == "abort" and by["b"]["output_ids"] == [] and by["b"]["t_first_token"] is None
+    assert by["a"]["finish_reason"] in ("stop", "length") and by["a"]["output_ids"]
+
+
+def test_no_request_log_no_records():
+    async def run():
+        ae = _toy_async()
+        await ae.start()
+        st = ae.submit([1, 2], _greedy(3), record={"id": "x"})
+        await _drain(st)
+        await ae.stop()
+        return st.record
+
+    assert asyncio.run(run()) is None
+
+
+def test_replay_stub_answers_each_call_of_a_trajectory():
+    from bench.replay_stub import ScriptedEngine
+
+    scripts = [[[10, 11, 12], [13, 14]], [[20, 21]]]
+
+    async def run():
+        ae = AsyncEngine(ScriptedEngine(scripts, eos_id=TOY_STOP), _ToyTokenizer())
+        await ae.start()
+        stop = frozenset({TOY_STOP})
+        a0 = await _drain(ae.submit([1, 2, 3], SamplingParams(50, stop), stop=("<12>",), include_stop=True))
+        b0 = await _drain(ae.submit([7, 8], SamplingParams(50, stop)))
+        a1 = await _drain(ae.submit([1, 2, 9, 9, 9], SamplingParams(50, stop)))  # continues session 0
+        await ae.stop()
+        return a0, b0, a1
+
+    a0, b0, a1 = asyncio.run(run())
+    assert a0[0] == [10, 11, 12] and a0[1] == "<10><11><12>" and a0[2].stop_reason == "<12>"
+    assert b0[0] == [20, 21, TOY_STOP] and b0[2].finish_reason == "stop"  # last call of its trajectory
+    assert a1[0] == [13, 14, TOY_STOP]
+
+
 # --------------------------------------------------------------------------- HTTP end to end (GPU)
 
 POOL_TOKENS = 1536  # small enough that 32 concurrent requests preempt
 
 
 @pytest.fixture(scope="module")
-def server(qwen3_path):
+def server(qwen3_path, tmp_path_factory):
     """A real uvicorn server on a free port, on a background thread. Yields (base_url, async_engine, tokenizer)."""
     import torch
     import uvicorn
@@ -383,7 +657,7 @@ def server(qwen3_path):
         pytest.skip("no CUDA device")
     model = Qwen3ForCausalLM(Qwen3Config.from_dict(load_config(qwen3_path)), load_weights(qwen3_path))
     engine = Engine(model, max_running=16, kv_pool_tokens=POOL_TOKENS)
-    app = build_server(engine, qwen3_path, "test-model")
+    app = build_server(engine, qwen3_path, "test-model", request_log=tmp_path_factory.mktemp("log") / "requests.jsonl")
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
     thread = threading.Thread(target=srv.run, daemon=True)
     thread.start()
@@ -493,6 +767,76 @@ def test_http_seeded_sampling_reproducible(server):
     assert a["choices"][0]["text"] == b["choices"][0]["text"] != greedy["choices"][0]["text"]
 
 
+def _first_completing(tok, ids, stop):
+    """Number of tokens up to the one whose text completes ``stop`` (as streamed)."""
+    for i in range(1, len(ids) + 1):
+        if stop in _text_of(tok, ids[:i]):
+            return i
+    raise AssertionError(f"{stop!r} not in the output")
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.parametrize("include", [False, True])
+@pytest.mark.parametrize("stream", [False, True])
+def test_http_stop_string_matches_offline(server, include, stream):
+    """The output equals the offline greedy output cut at the stop string, and the request
+    log holds the ids up to the token that completed it."""
+    import httpx
+
+    url, ae, tok, _ = server
+    prompt = "The three primary colors are"
+    ids = _offline(server, tok(prompt).input_ids, 48)
+    full = _text_of(tok, ids)
+    words = full.split()
+    stop = " " + words[len(words) // 2]  # a word in the middle of the output, with its leading space
+    pos = full.index(stop)
+    n = _first_completing(tok, ids, stop)
+    req = dict(prompt=prompt, max_tokens=48, temperature=0, stop=[stop, "never seen"],
+               include_stop_str_in_output=include, stream=stream)
+    if stream:
+        req["stream_options"] = {"include_usage": True}
+    _clear_prefix_cache(server)
+    if stream:
+        with httpx.stream("POST", f"{url}/v1/completions", json=req, timeout=120) as r:
+            events = list(_sse_events(r.iter_lines()))
+        chunks, usage = events[:-2], events[-2]["usage"]
+        text = "".join(c["choices"][0]["text"] for c in chunks)
+        last = chunks[-1]["choices"][0]
+    else:
+        body = httpx.post(f"{url}/v1/completions", json=req, timeout=120).json()
+        text, last, usage = body["choices"][0]["text"], body["choices"][0], body["usage"]
+    assert text == (full[: pos + len(stop)] if include else full[:pos])
+    assert (last["finish_reason"], last["stop_reason"]) == ("stop", stop)
+    assert usage["completion_tokens"] == n
+    # the request log is written by its own thread, right after the response
+    log = ae.request_log
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        rows = [json.loads(x) for x in log.path.read_text().splitlines()]
+        if rows and rows[-1]["request_sampling"]["stop"] == [stop, "never seen"] and \
+                rows[-1]["request_sampling"]["include_stop_str_in_output"] == include:
+            break
+        time.sleep(0.05)
+    r = rows[-1]
+    assert r["output_ids"] == ids[:n] and r["prompt_ids"] == tok(prompt).input_ids and r["stop_reason"] == stop
+    assert r["route"] == "/v1/completions" and r["finish_reason"] == "stop"
+    # the server is idle and clean afterwards: the abort returned every block
+    assert _on_engine(server, lambda eng: (eng.has_unfinished, len(eng.requests))) in ((False, 0), (True, 0))
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+def test_http_server_info_names_the_model(server):
+    import httpx
+
+    url, ae, _, _ = server
+    info = httpx.get(f"{url}/server_info").json()
+    assert info["model"]["repo_id"] == "Qwen/Qwen3-0.6B" and len(info["model"]["revision"]) == 40
+    assert info["sampling_defaults"] == {"source": "openai", "values": None}
+    assert info["request_log"] == str(ae.request_log.path)
+
+
 @pytest.mark.gpu
 @pytest.mark.slow
 def test_http_errors_and_metadata(server):
@@ -504,7 +848,8 @@ def test_http_errors_and_metadata(server):
     assert models["data"][0]["id"] == "test-model" and models["data"][0]["max_model_len"] == POOL_TOKENS
     for bad in [
         dict(prompt="x", n=2),
-        dict(prompt="x", stop=["\n"]),
+        dict(prompt="x", repetition_penalty=1.2),
+        dict(prompt="x", stop=[f"s{i}" for i in range(17)]),
         dict(prompt="x", max_tokens=POOL_TOKENS),  # prompt + output exceed the pool
         dict(prompt="x", temperature="hot"),
         dict(max_tokens=3),  # no prompt

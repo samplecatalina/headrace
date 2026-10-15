@@ -64,6 +64,7 @@ class SamplingParams:
     temperature: float = 0.0  # 0 means greedy
     top_p: float = 1.0  # nucleus: sample from the smallest set of tokens with probability mass >= top_p
     seed: int | None = None  # None: the engine assigns one
+    top_k: int = 0  # sample among the k most likely tokens only; 0 means no limit
 
     def __post_init__(self):
         if self.max_new_tokens < 1:
@@ -74,6 +75,8 @@ class SamplingParams:
             raise ValueError(f"top_p must be in (0, 1], got {self.top_p}")
         if self.seed is not None and not 0 <= self.seed < 2**32:
             raise ValueError(f"seed must be in [0, 2**32), got {self.seed}")
+        if self.top_k < 0:
+            raise ValueError(f"top_k must be >= 0 (0: no limit), got {self.top_k}")
 
     @property
     def is_greedy(self) -> bool:

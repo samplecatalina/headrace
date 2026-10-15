@@ -1,4 +1,4 @@
-"""Token selection on the device: greedy, temperature and top-p (nucleus) sampling.
+"""Token selection on the device: greedy, temperature, top-k and top-p (nucleus) sampling.
 
 Nothing here reads device memory back to the host: the sampled tokens stay on
 the device and the engine copies them back once per step.
@@ -9,7 +9,10 @@ sampler.
 
 Sampled rows use the Gumbel-max trick: ``argmax(logits / T + g)`` with i.i.d.
 Gumbel noise ``g`` is a sample from ``softmax(logits / T)``; masking the tokens
-outside the nucleus to -inf first samples from the renormalized nucleus. The
+outside the nucleus to -inf first samples from the renormalized nucleus. Top-k
+is applied before top-p, as vLLM does: tokens scoring below a row's k-th largest
+scaled logit are masked (ties with it are kept), and the nucleus is then taken
+over what remains. The
 noise is not drawn from a stateful generator but hashed from (request seed,
 position of the token in the sequence, vocabulary index). A request therefore
 draws the same noise wherever it sits in a batch, whoever it shares the batch
@@ -55,6 +58,8 @@ class SamplingArgs:
     seed: torch.Tensor  # [B] int64
     counter: torch.Tensor  # [B] int64: position of the sampled token in its sequence
     any_top_p: bool  # some row has top_p < 1 (known on the host, so no device check is needed)
+    top_k: torch.Tensor | None = None  # [B] int64, 0 for rows without a limit
+    top_k_max: int = 0  # largest limit in the batch (host side); 0: no row has one
 
 
 class Sampler:
@@ -67,6 +72,8 @@ class Sampler:
         params = [r.params for r in requests]
         if all(p.is_greedy for p in params):
             return None
+        # A limit at or above the vocabulary size limits nothing; greedy rows ignore it.
+        top_k = [p.top_k if not p.is_greedy and p.top_k < self.vocab_size else 0 for p in params]
         return SamplingArgs(
             temperature=self._to_device([p.temperature for p in params], torch.float32),
             top_p=self._to_device([p.top_p for p in params], torch.float32),
@@ -75,6 +82,8 @@ class Sampler:
             # decode step and for the prefill of a preempted request.
             counter=self._to_device([r.seq_len for r in requests], torch.int64),
             any_top_p=any(p.top_p < 1 for p in params),
+            top_k=self._to_device(top_k, torch.int64) if any(top_k) else None,
+            top_k_max=max(top_k),
         )
 
     def _to_device(self, values: list, dtype: torch.dtype) -> torch.Tensor:
@@ -93,11 +102,21 @@ class Sampler:
             return greedy
         t = args.temperature
         z = logits.float() / torch.where(t > 0, t, 1.0)[:, None]
+        if args.top_k_max:
+            z = self._mask_outside_top_k(z, args.top_k, args.top_k_max)
         if args.any_top_p:
             z = self._mask_outside_nucleus(z, args.top_p)
         g = -torch.log(-torch.log(uniform_noise(args.seed, args.counter, z.shape[-1])))
         sampled = torch.argmax(z + g, dim=-1)
         return torch.where(t > 0, sampled, greedy)
+
+    @staticmethod
+    def _mask_outside_top_k(z: torch.Tensor, top_k: torch.Tensor, top_k_max: int) -> torch.Tensor:
+        """Mask tokens scoring below each row's k-th largest value; rows with k = 0 keep everything."""
+        largest = torch.topk(z, top_k_max, dim=-1).values  # [B, top_k_max], descending
+        kth = largest.gather(-1, (top_k.clamp(1, top_k_max) - 1)[:, None])
+        kth = torch.where(top_k[:, None] > 0, kth, float("-inf"))
+        return z.masked_fill(z < kth, float("-inf"))
 
     @staticmethod
     def _mask_outside_nucleus(z: torch.Tensor, top_p: torch.Tensor) -> torch.Tensor:

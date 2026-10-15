@@ -16,6 +16,7 @@ import pytest
 from bench import trace as tr
 from bench import trace_labels as tl
 from bench.trace_from_chat import ChatError, chat_calls, take_until_total
+from bench.trace_from_log import group, to_rows
 from bench.trace_from_sft import SplitError, split_assistant, synth_gaps
 from bench.trace_questions import decrypt, encrypt, split_counts
 from bench.trace_stats import summarize
@@ -314,6 +315,52 @@ def test_synth_gaps_and_selection():
 def test_questions_helpers():
     assert decrypt(encrypt("Which year? ünïcode", "canary"), "canary") == "Which year? ünïcode"
     assert split_counts(100) == {"long": 34, "arena": 33, "browse": 33}
+
+
+class PieceVocab:
+    """Ids for text pieces; decoding joins the pieces."""
+
+    def __init__(self):
+        self.pieces: list[str] = []
+
+    def __call__(self, *pieces: str) -> list[int]:
+        out = []
+        for p in pieces:
+            if p not in self.pieces:
+                self.pieces.append(p)
+            out.append(self.pieces.index(p))
+        return out
+
+    def decode(self, ids) -> str:
+        return "".join(self.pieces[i] for i in ids)
+
+
+def test_trace_from_log_groups_by_text():
+    v = PieceVocab()
+    eos = v("<|im_end|>")[0]
+    sys_, ua, ub, asst = "<|im_start|>system\nS<|im_end|>\n", "<|im_start|>user\nQA<|im_end|>\n", "<|im_start|>user\nQB<|im_end|>\n", "<|im_start|>assistant\n"
+
+    def rec(prompt, output, t0, t1, finish="stop", stop=None, cut=0):
+        return dict(prompt_ids=prompt, output_ids=output, t_arrival=t0, t_finish=t1, finish_reason=finish,
+                    stop_reason=stop, truncated_chars=cut)
+
+    a0 = rec(v(sys_, ua, asst), v("<think>p</think>", "<call_tool>q", "</call_tool>z"), 0.0, 1.0, stop="</call_tool>", cut=1)
+    b0 = rec(v(sys_, ub, asst), v("<answer>b</answer>", "<|im_end|>"), 0.5, 2.0)
+    # the seam: the next prompt tokenizes the joined text differently
+    a1 = rec(v(sys_, ua, asst, "<think>p</think><call_tool>q</call_tool><tool_output>r</tool_output>"),
+             v("\nmore", "<|im_end|>"), 3.0, 4.0)
+    retry = rec(v(sys_, ua, "<|im_start|>assistant\nx<|im_end|>\n", "<|im_start|>user\nanswer<|im_end|>\n", asst, "<answer>"),
+                v("x"), 3.5, 3.6, finish="abort")
+    a2 = rec(v(sys_, ua, "<|im_start|>assistant\nx<|im_end|>\n", "<|im_start|>user\nanswer<|im_end|>\n", asst, "<answer>"),
+             v("42</answer>", "<|im_end|>"), 5.0, 6.0)
+    trajs, skipped = group([a2, retry, a1, b0, a0], v.decode, frozenset({eos}))
+    assert skipped == {"abort": 1}
+    assert [len(t.records) for t in trajs] == [3, 1] and trajs[0].kinds == ["continue", "continue", "answer_fallback"]
+    rows = to_rows(trajs, "test")
+    a = tr.decode_trajectory(rows[0])
+    assert [c.stop_reason for c in a.calls] == ["tool_call", "eos", "answer"]
+    assert a.calls[1].common_prefix_with_prev == 3  # the seam: text continues, ids do not
+    assert a.calls[0].gap_after_s == 2.0 and a.calls[1].t_submit == 3.0 and a.ids == "exact"
 
 
 # ---------------------------------------------------------------- statistics
