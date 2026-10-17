@@ -17,7 +17,7 @@ from bench import trace as tr
 from bench import trace_labels as tl
 from bench.trace_from_chat import ChatError, chat_calls, take_until_total
 from bench.trace_from_log import group, to_rows
-from bench.trace_from_sft import SplitError, split_assistant, synth_gaps
+from bench.trace_from_sft import SplitError, pick_by_ids, row_parts, split_assistant, synth_gaps
 from bench.trace_questions import decrypt, encrypt, split_counts
 from bench.trace_stats import summarize
 
@@ -279,6 +279,34 @@ def test_split_assistant():
 def test_split_assistant_rejects(text, reason):
     with pytest.raises(SplitError, match=reason):
         split_assistant(text)
+
+
+def sft_row(rid, assistant, source="taskcraft", roles=("system", "user", "assistant")):
+    contents = {"system": "s", "user": "u", "assistant": assistant}
+    return {"id": rid, "source": source, "question": "q", "conversations": [{"role": r, "content": contents[r]} for r in roles]}
+
+
+def test_pick_by_ids():
+    ok = '<call_tool name="g">q</call_tool><tool_output>t</tool_output><answer>a</answer>'
+    two_calls = '<call_tool name="g">q</call_tool><tool_output>t</tool_output>' * 2 + "<answer>a</answer>"
+    rows = [
+        sft_row("a", "<think>no answer</think>"),  # first row with id a is unusable, the second is taken
+        sft_row("b", ok, source="openscholar"),
+        sft_row("a", ok),
+        sft_row("a", two_calls),  # a later row with an id already taken is ignored
+        sft_row("c", ok, roles=("user", "assistant")),
+        sft_row("d", two_calls),
+    ]
+    got = pick_by_ids(rows, ["a", "b", "a"])
+    assert [r["id"] for r, _ in got] == ["a", "b"]  # order asked, duplicates once
+    assert got[0][0] is rows[2] and len(got[0][1]) == 2
+    assert len(pick_by_ids(rows, ["d"])[0][1]) == 3
+    with pytest.raises(ValueError, match=r"d \(over_tool_call_cap\)"):
+        pick_by_ids(rows, ["d"], max_tool_calls=1)
+    with pytest.raises(ValueError, match=r"c \(roles\); x \(not in the data\)"):
+        pick_by_ids(rows, ["b", "c", "x"])
+    with pytest.raises(SplitError, match="no_answer"):
+        row_parts(rows[0], 10)
 
 
 def toy_render(msgs):

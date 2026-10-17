@@ -26,9 +26,12 @@ seeded by trajectory.
 Three task classes, as in the paper's breakdown: ``long`` (OpenScholar prompts),
 ``arena`` (SearchArena), ``browse`` (BrowseComp-style). Only trajectories within the
 workflow's tool-call cap (10) are used; each class is sampled by sorting on
-``sha256(seed|row id)``.
+``sha256(seed|row id)``. ``--ids`` instead takes the named rows, from any source
+(for a rehearsal that needs one particular trajectory); a row id can appear more
+than once in the data, and the first usable row with that id is taken.
 
     python -m bench.trace_from_sft --out traces/sft.trace.jsonl [--per-class 40] [--seed 0] [--download]
+    python -m bench.trace_from_sft --out traces/one.trace.jsonl --ids ROW_ID [ROW_ID ...]
 """
 
 from __future__ import annotations
@@ -122,6 +125,35 @@ def class_of(source: str) -> str | None:
     return None
 
 
+def row_parts(r: dict, max_tool_calls: int) -> list[tuple[str, str]]:
+    """The calls of one data row (``split_assistant``); ``SplitError`` names why a row is unusable."""
+    if [m["role"] for m in r["conversations"]] != ["system", "user", "assistant"]:
+        raise SplitError("roles")
+    parts = split_assistant(r["conversations"][2]["content"])
+    if len(parts) - 1 > max_tool_calls:
+        raise SplitError("over_tool_call_cap")
+    return parts
+
+
+def pick_by_ids(rows, ids: list[str], max_tool_calls: int = MAX_TOOL_CALLS) -> list[tuple[dict, list]]:
+    """``[(row, parts), ...]`` for the first usable row of each id, in the order the ids are given."""
+    want = list(dict.fromkeys(ids))
+    found: dict[str, tuple[dict, list]] = {}
+    reasons: dict[str, list[str]] = {i: [] for i in want}
+    for r in rows:
+        rid = r["id"]
+        if rid not in reasons or rid in found:
+            continue
+        try:
+            found[rid] = (r, row_parts(r, max_tool_calls))
+        except SplitError as e:
+            reasons[rid].append(str(e))
+    missing = [f"{i} ({', '.join(reasons[i]) or 'not in the data'})" for i in want if i not in found]
+    if missing:
+        raise ValueError("no usable row for: " + "; ".join(missing))
+    return [found[i] for i in want]
+
+
 def git_commit() -> str:
     try:
         out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
@@ -182,23 +214,8 @@ def build_calls(tok, system: str, user: str, parts: list[tuple[str, str]], gaps:
     return calls
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--out", required=True, help="output path, NAME.trace.jsonl (meta written next to it)")
-    ap.add_argument("--per-class", type=int, default=40)
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--max-tool-calls", type=int, default=MAX_TOOL_CALLS)
-    ap.add_argument("--gap-median-s", type=float, default=GAP_MEDIAN_S)
-    ap.add_argument("--gap-sigma", type=float, default=GAP_SIGMA)
-    ap.add_argument("--tokenizer", default="DR-Tulu-8B", help="registered model whose tokenizer is used")
-    ap.add_argument("--download", action="store_true", help="fetch the dataset and tokenizer if not cached")
-    a = ap.parse_args(argv)
-    if not a.out.endswith(".trace.jsonl"):
-        ap.error("--out must end in .trace.jsonl")
-
-    path = dataset_file(a.download)
-    spec, tok = load_tokenizer(a.tokenizer, a.download)
-
+def sample_classes(path: Path, a: argparse.Namespace, trajectory) -> dict:
+    """The per-class sample: ``--per-class`` distinct questions per class, ordered by ``sha256(seed|row id)``."""
     excluded: collections.Counter = collections.Counter()
     eligible: dict[str, list[tuple[str, dict, list]]] = {c: [] for c in CLASSES}
     with open(path) as f:
@@ -208,17 +225,10 @@ def main(argv: list[str] | None = None) -> int:
             if cls is None:
                 excluded["other_source"] += 1
                 continue
-            roles = [m["role"] for m in r["conversations"]]
-            if roles != ["system", "user", "assistant"]:
-                excluded["roles"] += 1
-                continue
             try:
-                parts = split_assistant(r["conversations"][2]["content"])
+                parts = row_parts(r, a.max_tool_calls)
             except SplitError as e:
                 excluded[str(e)] += 1
-                continue
-            if len(parts) - 1 > a.max_tool_calls:
-                excluded["over_tool_call_cap"] += 1
                 continue
             eligible[cls].append((sample_key(a.seed, r["id"]), r, parts))
 
@@ -243,13 +253,54 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(f"class {cls}: {len(taken)} distinct eligible questions < --per-class {a.per_class}")
         picked[cls] = []
         for r, parts in taken:
-            name = f"sft-{cls}-{r['id'][:12]}"
-            gaps = synth_gaps(random.Random(f"{a.seed}|{name}"), len(parts) - 1, a.gap_median_s, a.gap_sigma)
-            conv = r["conversations"]
-            calls = build_calls(tok, conv[0]["content"], conv[1]["content"], parts, gaps)
-            rows.append(encode_trajectory(name, f"{REPO}@{REVISION[:7]}", r["id"], calls, task_class=cls, ids="derived"))
+            rows.append(trajectory(r, parts, cls))
             picked[cls].append(r["id"])
         print(f"{cls}: {len(items)} eligible, {a.per_class} taken", file=sys.stderr)
+    return {
+        "eligible": {c: len(v) for c, v in eligible.items()},
+        "excluded": dict(sorted(excluded.items())),
+        "picked_ids": picked,
+        "rows": rows,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--out", required=True, help="output path, NAME.trace.jsonl (meta written next to it)")
+    ap.add_argument("--per-class", type=int, default=40)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--max-tool-calls", type=int, default=MAX_TOOL_CALLS)
+    ap.add_argument("--gap-median-s", type=float, default=GAP_MEDIAN_S)
+    ap.add_argument("--gap-sigma", type=float, default=GAP_SIGMA)
+    ap.add_argument("--tokenizer", default="DR-Tulu-8B", help="registered model whose tokenizer is used")
+    ap.add_argument("--download", action="store_true", help="fetch the dataset and tokenizer if not cached")
+    ap.add_argument("--ids", nargs="+", default=None, metavar="ROW_ID",
+                    help="take exactly these rows (any source, in this order) instead of sampling the classes")
+    a = ap.parse_args(argv)
+    if not a.out.endswith(".trace.jsonl"):
+        ap.error("--out must end in .trace.jsonl")
+
+    path = dataset_file(a.download)
+    spec, tok = load_tokenizer(a.tokenizer, a.download)
+
+    def trajectory(r: dict, parts: list, cls: str | None) -> dict:
+        name = f"sft-{cls or r['source']}-{r['id'][:12]}"
+        gaps = synth_gaps(random.Random(f"{a.seed}|{name}"), len(parts) - 1, a.gap_median_s, a.gap_sigma)
+        conv = r["conversations"]
+        calls = build_calls(tok, conv[0]["content"], conv[1]["content"], parts, gaps)
+        return encode_trajectory(name, f"{REPO}@{REVISION[:7]}", r["id"], calls, task_class=cls, ids="derived")
+
+    if a.ids:
+        with open(path) as f:
+            try:
+                taken = pick_by_ids((json.loads(line) for line in f), a.ids, a.max_tool_calls)
+            except ValueError as e:
+                raise SystemExit(str(e)) from None
+        rows = [trajectory(r, parts, class_of(r["source"])) for r, parts in taken]
+        selection = {"picked_ids": [r["id"] for r, _ in taken], "picked_sources": [r["source"] for r, _ in taken]}
+    else:
+        selection = sample_classes(path, a, trajectory)
+        rows = selection.pop("rows")
 
     meta = {
         "source": f"{REPO}@{REVISION[:7]}",
@@ -260,9 +311,7 @@ def main(argv: list[str] | None = None) -> int:
         "created_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "host": socket.gethostname(),
         "classes": {c: list(s) for c, s in CLASSES.items()},
-        "eligible": {c: len(v) for c, v in eligible.items()},
-        "excluded": dict(sorted(excluded.items())),
-        "picked_ids": picked,
+        **selection,
         "gaps": {"distribution": "lognormal", "median_s": a.gap_median_s, "sigma": a.gap_sigma, "seeded_by": "seed|trajectory"},
         "stop_strings": list(STOP_STRINGS),
     }
