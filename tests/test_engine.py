@@ -1382,3 +1382,29 @@ def test_sampled_requests_alongside_greedy(model, reference):
     differs = [k for k in sampled if first[k].output_ids != reference[k[2:]][2][: len(first[k].output_ids)]]
     print(f"\nsampled outputs differing from greedy: {differs}")
     assert differs, "temperature 0.8 never left the greedy path"
+
+
+@pytest.mark.parametrize("chunk", [0, 3])
+def test_admission_log(chunk):
+    """E1: off by default; when on, one entry per admission (first and after each preemption),
+    with the request's seq_len, cached tokens and preemption count at that admission."""
+    eng = _toy_engine(8, 4, max_running=16, max_prefill_tokens=48, chunked_prefill_size=chunk)
+    assert eng.scheduler.admissions is None
+    eng.generate([[1, 2, 3]], SamplingParams(2))
+    eng.scheduler.admissions = []
+    reqs = [eng.add_request([5 + i] * 9, SamplingParams(12)) for i in range(4)]
+    while eng.has_unfinished:
+        eng.step()
+    log = eng.scheduler.admissions
+    assert eng.scheduler.num_preemptions > 0, "the small pool should force preemption"
+    for r in reqs:
+        mine = [e for e in log if e[0] == r.rid]
+        # A request preempted after sampling its last token is never readmitted (overlap), so
+        # admissions can be one fewer than preemptions + 1; each readmission follows a preemption.
+        counts = [e[3] for e in mine]
+        assert counts[0] == 0 and counts == sorted(set(counts)) and counts[-1] <= r.num_preemptions
+        assert len(mine) >= r.num_preemptions
+        assert all(e[2] % 4 == 0 and e[2] < e[1] for e in mine)
+        assert mine[0][1] == 9  # first admission: the prompt alone
+    steps = [e[4] for e in log]
+    assert steps == sorted(steps) and steps[-1] <= eng.scheduler.num_schedules

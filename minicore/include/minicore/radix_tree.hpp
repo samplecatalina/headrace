@@ -77,6 +77,9 @@ class RadixTree {
   int num_cached_blocks() const { return num_cached_blocks_; }
   int num_evictable() const { return num_evictable_; }
   std::uint64_t clock() const { return clock_; }
+  // Eviction counters (clear() included): evict() calls that freed a block, blocks freed.
+  std::int64_t num_evictions() const { return num_evictions_; }
+  std::int64_t num_evicted_blocks() const { return num_evicted_blocks_; }
   bool indexed_eviction() const { return indexed_; }
 
   // Longest cached prefix of tokens[0, n) in whole blocks: its deepest node (a match
@@ -110,6 +113,11 @@ class RadixTree {
 
  private:
   using IndexKey = std::tuple<std::uint64_t, std::uint64_t, RadixNode*>;
+
+  void count_eviction(int freed) {
+    num_evictions_ += freed > 0;
+    num_evicted_blocks_ += freed;
+  }
 
   template <class Tokens>
   std::pair<NodePtr, int> walk(const Tokens& tokens);
@@ -148,6 +156,8 @@ class RadixTree {
   int num_cached_blocks_ = 0;
   int num_evictable_ = 0;  // blocks of nodes with lock == 0
   std::uint64_t clock_ = 0;
+  std::int64_t num_evictions_ = 0;
+  std::int64_t num_evicted_blocks_ = 0;
   std::uint64_t next_uid_ = 0;
   std::set<IndexKey> index_;
   mutable std::vector<Token> key_buf_;  // scratch for the lookup key

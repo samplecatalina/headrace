@@ -45,7 +45,7 @@ everything it missed.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import torch
 
@@ -173,6 +173,10 @@ class SpecEngine(Engine):
         self.gamma = gamma
         self._fill_idx: dict[tuple[int, int], torch.Tensor] = {}
         self.spec_stats = dict(rounds=0, rows=0, proposed=0, accepted=0, tokens=0)
+        # Per-round hook, off unless set: called as (req, start_pos, num_proposals, accepted, kept)
+        # for every row of every round, after the round's tokens are read back. start_pos is the
+        # output position of the round's first proposal; proposal j is accepted iff j < accepted.
+        self.round_hook: Callable[[Request, int, int, int, int], None] | None = None
 
     # ------------------------------------------------------------------ configuration
 
@@ -362,6 +366,8 @@ class SpecEngine(Engine):
         s["proposed"] += len(proposals)
         s["accepted"] += k
         s["tokens"] += keep
+        if self.round_hook is not None:
+            self.round_hook(req, len(req.output_ids) - keep, len(proposals), k, keep)
         if stop is not None or len(req.output_ids) >= req.params.max_new_tokens:
             req.transition(RequestState.FINISHED)
             self._retire(req)

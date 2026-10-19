@@ -69,6 +69,9 @@ class RadixTree:
         self.root = RadixNode([], [], None, lock=1, last_access=0)  # never evicted
         self.num_cached_blocks = 0
         self.num_evictable = 0  # blocks of nodes with lock == 0
+        # Eviction counters (clear() included): evict() calls that freed a block, blocks freed.
+        self.num_evictions = 0
+        self.num_evicted_blocks = 0
         self._clock = 0
 
     # ------------------------------------------------------------------ lookup
@@ -228,6 +231,8 @@ class RadixTree:
             node.parent = None
             if not parent.is_root and parent.is_leaf and parent.lock == 0:
                 heapq.heappush(heap, (parent.last_access, parent.uid, parent))
+        self.num_evictions += freed > 0
+        self.num_evicted_blocks += freed
         return freed
 
     def clear(self) -> None:

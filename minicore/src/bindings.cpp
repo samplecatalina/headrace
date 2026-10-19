@@ -201,6 +201,8 @@ PYBIND11_MODULE(_minicore, m) {
       .def_property_readonly("num_evictable", &RadixTree::num_evictable)
       .def_property_readonly("indexed_eviction", &RadixTree::indexed_eviction)
       .def_property_readonly("_clock", &RadixTree::clock)
+      .def_property_readonly("num_evictions", &RadixTree::num_evictions)
+      .def_property_readonly("num_evicted_blocks", &RadixTree::num_evicted_blocks)
       .def(
           "match",
           [](RadixTree& t, const py::handle& tokens) {

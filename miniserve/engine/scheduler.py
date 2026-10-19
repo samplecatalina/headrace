@@ -139,6 +139,11 @@ class Scheduler:
         # Prefill tokens asked for at admission and how many of them came from the
         # prefix cache; first admissions and readmissions after preemption apart.
         self.stats = dict(first_tokens=0, first_cached=0, re_tokens=0, re_cached=0)
+        # Admission log, off unless set to a list: one (rid, seq_len, cached_tokens,
+        # num_preemptions, schedule_index) per admission, for per-request accounting in a
+        # benchmark harness. Appended per admission, not per step.
+        self.admissions: list[tuple[int, int, int, int, int]] | None = None
+        self.num_schedules = 0
 
     def add(self, req: Request) -> None:
         if req.state is not RequestState.WAITING:
@@ -155,6 +160,7 @@ class Scheduler:
 
     def schedule(self) -> Batch | None:
         """Pick the next batch; moves admitted requests WAITING -> PREFILL and preempted ones back to WAITING."""
+        self.num_schedules += 1
         if self.chunked_prefill_size:
             return self._schedule_chunked()
         admitted = self._admit()
@@ -198,6 +204,8 @@ class Scheduler:
             first = req.num_preemptions == 0
             self.stats["first_tokens" if first else "re_tokens"] += req.seq_len
             self.stats["first_cached" if first else "re_cached"] += cached
+            if self.admissions is not None:
+                self.admissions.append((req.rid, req.seq_len, cached, req.num_preemptions, self.num_schedules))
         return admitted
 
     def _make_room(self, decoding: list[Request]) -> list[Request]:
@@ -263,6 +271,8 @@ class Scheduler:
             first = req.num_preemptions == 0
             self.stats["first_tokens" if first else "re_tokens"] += req.seq_len
             self.stats["first_cached" if first else "re_cached"] += cached
+            if self.admissions is not None:
+                self.admissions.append((req.rid, req.seq_len, cached, req.num_preemptions, self.num_schedules))
             n = min(req.seq_len - cached, budget)
             rows.append((req, cached, n))
             budget -= n

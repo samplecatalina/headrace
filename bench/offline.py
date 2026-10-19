@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 import torch
 
 from bench import sidecar
+from bench import trace_replay as tr_replay
 from miniserve.engine.cli import add_engine_args, add_spec_args, engine_kwargs
 from miniserve.engine.engine import Engine
 from miniserve.engine.policy import make_policy
@@ -215,6 +216,20 @@ class RunResult:
     span_s: float = 0.0
 
 
+def account_step(res: RunResult, batch, t_step: float) -> None:
+    """The step counters of one step: prefill tokens computed, steps by phase, step times."""
+    res.prefill_tokens_computed += sum(batch.extend_lens[batch.num_decode :])
+    if batch.phase is Phase.PREFILL:
+        res.prefill_steps += 1
+    elif batch.phase is Phase.MIXED:
+        res.mixed_steps += 1
+        res.mixed_step_s.append(t_step)
+    else:
+        res.decode_steps += 1
+        res.decode_batch_sum += len(batch.requests)
+        res.decode_step_s.append(t_step)
+
+
 def run(eng: Engine, w: Workload) -> RunResult:
     n = len(w.prompts)
     token_times: list[list[float]] = [[] for _ in range(n)]
@@ -243,16 +258,7 @@ def run(eng: Engine, w: Workload) -> RunResult:
         if batch is None:
             continue
         done = [len(r.ready_ids) for r in batch.requests]  # read back by this step
-        res.prefill_tokens_computed += sum(batch.extend_lens[batch.num_decode :])
-        if batch.phase is Phase.PREFILL:
-            res.prefill_steps += 1
-        elif batch.phase is Phase.MIXED:
-            res.mixed_steps += 1
-            res.mixed_step_s.append(t_step)
-        else:
-            res.decode_steps += 1
-            res.decode_batch_sum += len(batch.requests)
-            res.decode_step_s.append(t_step)
+        account_step(res, batch, t_step)
         for r, k in zip(batch.requests, done):
             times = token_times[req_index[r.rid]]
             # A step gives a request no token (a prefill chunk), one, or several at once
@@ -352,6 +358,48 @@ def abba(arms: tuple[str, ...], rounds: int) -> list[str]:
     return order
 
 
+def append_csv(path: str, rows: list[dict]) -> None:
+    new = not os.path.exists(path)
+    if not new:
+        with open(path, newline="") as f:
+            header = next(csv.reader(f), [])
+        if header != list(rows[0]):
+            # Rows appended under another header would be read back into the wrong columns.
+            raise SystemExit(f"{path} has other columns than these rows; write under a new --out")
+    with open(path, "a", newline="") as f:
+        wr = csv.DictWriter(f, fieldnames=list(rows[0]))
+        if new:
+            wr.writeheader()
+        wr.writerows(rows)
+
+
+def trace_workloads(args, eng):
+    """The measured and warm-up trace workloads, the tokenizer (speculative path), and what the
+    sidecar records about the trace: its hash and every trajectory used, by name."""
+    from bench.trace import file_sha256, load_trace
+
+    trajs, meta = load_trace(args.trace, vocab_size=eng.runner.model.cfg.vocab_size if eng.runner.model else None)
+    measured, warm = tr_replay.select_trajectories(
+        trajs, args.workload_seed, args.trajectories, args.warmup_trajectories or args.agents, args.max_context
+    )
+    sha = file_sha256(args.trace)
+    pool = eng.runner.allocator.num_blocks * eng.runner.allocator.block_size
+    too_big = [t.trajectory for t in measured + warm if tr_replay.max_context(t) > pool]
+    if too_big:
+        raise SystemExit(f"{len(too_big)} trajectories have a call larger than the pool ({pool} tokens); "
+                         "use --max-context or a larger --kv-pool-tokens")
+    tokenizer = None
+    if isinstance(eng, SpecEngine):
+        from transformers import AutoTokenizer
+
+        tokenizer = AutoTokenizer.from_pretrained(str(model_path(spec_for(args.model), download=False)))
+    w = tr_replay.TraceWorkload(measured, args.agents, args.gap_scale, sha)
+    wu = tr_replay.TraceWorkload(warm, args.agents, args.gap_scale, sha)
+    record = dict(trace_sha256=sha, trace_meta=meta, trajectories_measured=[t.trajectory for t in measured],
+                  trajectories_warmup=[t.trajectory for t in warm])
+    return w, wu, tokenizer, record
+
+
 # --------------------------------------------------------------------------- main
 
 
@@ -361,7 +409,14 @@ def main() -> int:
     add_spec_args(ap)
     g = ap.add_argument_group("benchmark")
     g.add_argument("--model", default="0.6B", help="target model: a pinned size (0.6B, 1.7B, 8B)")
-    g.add_argument("--workload", choices=["shared", "unique", "mixed", "policy", "chat", "mtbench"], required=True)
+    g.add_argument("--workload", choices=["shared", "unique", "mixed", "policy", "chat", "mtbench", "trace"], required=True)
+    g.add_argument("--trace", default=None, help="trace: the NAME.trace.jsonl to replay (bench/trace.py)")
+    g.add_argument("--agents", type=int, default=4, help="trace: trajectories in flight")
+    g.add_argument("--gap-scale", type=float, default=1.0, help="trace: multiplies every recorded gap")
+    g.add_argument("--trajectories", type=int, default=None, help="trace: trajectories measured (default all)")
+    g.add_argument("--warmup-trajectories", type=int, default=None, help="trace: trajectories per warm-up pass (default --agents)")
+    g.add_argument("--max-context", type=int, default=None,
+                   help="trace: only trajectories whose every call (prompt + output) fits this many tokens")
     g.add_argument("--groups", type=int, default=8)
     g.add_argument("--per-group", type=int, default=8)
     g.add_argument("--prefix-len", type=int, default=1024)
@@ -384,6 +439,8 @@ def main() -> int:
     g.add_argument("--allow-dirty", action="store_true", help="development only: results from uncommitted code")
     g.add_argument("--results-dir", default=None, help="default: the device profile's (bench/sidecar.py)")
     args = ap.parse_args()
+    if (args.workload == "trace") != (args.trace is not None):
+        ap.error("--trace goes with --workload trace, and only with it")
 
     pre = sidecar.preflight()  # before loading anything onto the GPU
     args.results_dir = args.results_dir or sidecar.device_profile()[1].results_dir
@@ -421,17 +478,25 @@ def main() -> int:
     os.makedirs(args.results_dir, exist_ok=True)
 
     with sidecar.GpuSampler() as gpu:
-        # Warm-up by time: same workload shape, another seed, until the SM clock settles.
-        warm = make_workload(args, seed=args.workload_seed + 1_000_003)
+        if args.workload == "trace":
+            # Warm-up replays other trajectories of the same trace (chosen by the seed).
+            w, warm, tokenizer, trace_meta = trace_workloads(args, eng)
+            once = lambda arm: tr_replay.run_trace(eng, warm, RunResult(0.0), account_step, tokenizer)  # noqa: E731
+        else:
+            # Warm-up by time: same workload shape, another seed, until the SM clock settles.
+            warm = make_workload(args, seed=args.workload_seed + 1_000_003)
+            once = lambda arm: run(eng, warm)  # noqa: E731
         # Every arm is warmed, in rotation; the settling rule is the shared one (sidecar.warm_up).
-        warmup = sidecar.warm_up(gpu, lambda arm: run(eng, warm), args.warmup_min_s, args.warmup_max_s,
+        warmup = sidecar.warm_up(gpu, once, args.warmup_min_s, args.warmup_max_s,
                                  arms=arms, before=lambda arm: set_arm(eng, arm))
         if not warmup["settled_by"]:
             print(f"SM clock not settled after {warmup['seconds']:.0f} s of warm-up", file=sys.stderr)
             return 3
 
-        w = make_workload(args, seed=args.workload_seed)
-        rows, per_run_gpu = [], []
+        if args.workload != "trace":
+            w = make_workload(args, seed=args.workload_seed)
+        rows, per_run_gpu, call_rows, spec_rows = [], [], [], []
+        pool_tokens = eng.runner.allocator.num_blocks * eng.runner.allocator.block_size
         torch.cuda.nvtx.range_push("measure")  # profilers can capture just this range
         for k, arm in enumerate(abba(arms, args.rounds)):
             set_arm(eng, arm)
@@ -441,7 +506,13 @@ def main() -> int:
             preempt0 = eng.scheduler.num_preemptions
             t_start = gpu.sample_now()
             torch.cuda.nvtx.range_push(f"run {k} {arm}")
-            r = run(eng, w)
+            if args.workload == "trace":
+                r = RunResult(0.0)
+                trun = tr_replay.run_trace(eng, w, r, account_step, tokenizer)
+                call_rows += [dict(run_id=run_id, run=k, arm=arm, **c) for c in trun.calls]
+                spec_rows += [dict(run_id=run_id, run=k, arm=arm, **c) for c in trun.spec]
+            else:
+                r = run(eng, w)
             torch.cuda.nvtx.range_pop()
             gpu_run = gpu.summary(since=t_start, until=gpu.sample_now())
             per_run_gpu.append(dict(run=k, arm=arm, **gpu_run))
@@ -453,8 +524,8 @@ def main() -> int:
                     arm=arm,
                     workload=args.workload,
                     arrival_rate=args.arrival_rate,
-                    requests=len(w.prompts),
-                    prompt_tokens=sum(len(p) for p in w.prompts),
+                    requests=w.calls if args.workload == "trace" else len(w.prompts),
+                    prompt_tokens=w.prompt_tokens if args.workload == "trace" else sum(len(p) for p in w.prompts),
                     output_tokens=r.output_tokens,
                     kv_pool_tokens=eng.runner.allocator.num_blocks * eng.runner.allocator.block_size,
                     ttft_p50_ms=round(pct(r.ttft, 50) * 1e3, 2),
@@ -497,29 +568,23 @@ def main() -> int:
                     sm_mhz_mean=gpu_run["sm_mhz"]["mean"],
                     git_commit=env["git_commit"][:12],
                     fused_ops=eng.fused_ops,
+                    **(tr_replay.summarize(w, trun, pool_tokens) if args.workload == "trace" else {}),
                 )
             )
             print(" ".join(f"{k}={v}" for k, v in rows[-1].items() if k not in ("run_id", "git_commit")), flush=True)
         torch.cuda.nvtx.range_pop()
 
-    csv_path = f"{args.results_dir}/{args.out}.csv"
-    new = not os.path.exists(csv_path)
-    if not new:
-        with open(csv_path, newline="") as f:
-            header = next(csv.reader(f), [])
-        if header != list(rows[0]):
-            # Rows appended under another header would be read back into the wrong columns.
-            raise SystemExit(f"{csv_path} has other columns than these rows; write under a new --out")
-    with open(csv_path, "a", newline="") as f:
-        wr = csv.DictWriter(f, fieldnames=list(rows[0]))
-        if new:
-            wr.writeheader()
-        wr.writerows(rows)
+    append_csv(f"{args.results_dir}/{args.out}.csv", rows)
+    if call_rows:
+        append_csv(f"{args.results_dir}/{args.out}.calls.csv", call_rows)
+    if spec_rows:
+        append_csv(f"{args.results_dir}/{args.out}.spec.csv", spec_rows)
     sidecar.write_sidecar(
         f"{args.results_dir}/{args.out}.{run_id}.sidecar.json",
         dict(
             run_id=run_id,
-            config=dict(vars(args), engine=engine_kwargs(args), kv_profile=getattr(eng.runner, "kv_profile", None)),
+            config=dict(vars(args), engine=engine_kwargs(args), kv_profile=getattr(eng.runner, "kv_profile", None),
+                        **(trace_meta if args.workload == "trace" else {})),
             environment=env,
             preflight=pre,
             warmup=warmup,

@@ -16,6 +16,7 @@ BLUEPRINT_VOL   ?= minisgl-cache
 CACHE_VOL   ?= miniserve-cache
 DOCKER_RUN  := docker run --rm --gpus all --ipc=host \
                --user $(shell id -u):$(shell id -g) \
+               -e MINISERVE_IMAGE_ID=$(shell docker image inspect -f '{{.Id}}' $(IMAGE) 2>/dev/null) \
                -v $(CURDIR):/workspace -v $(CACHE_VOL):/cache -w /workspace
 
 ifeq ($(MINISERVE_IN_CONTAINER),1)

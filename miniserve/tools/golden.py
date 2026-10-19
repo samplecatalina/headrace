@@ -5,7 +5,7 @@ at every step (the reference path is bitwise identical to Hugging Face transform
 device), and the engine's tokens with each prompt alone and with all prompts at once (paged
 attention, default settings: prefix cache, chunked prefill, CUDA Graphs, overlap).
 
-Usage: ``python -m miniserve.tools.golden --out golden.json``; compare files with
+Usage: ``python -m miniserve.tools.golden [--model NAME] --out golden.json``; compare files with
 ``python -m miniserve.tools.compare_golden a.json b.json ...``.
 """
 
@@ -35,6 +35,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
     ap.add_argument("--kv-pool-tokens", type=int, default=16384)
+    ap.add_argument("--model", default="0.6B", help="registered model (miniserve/model/weights.py)")
     args = ap.parse_args()
 
     from transformers import AutoTokenizer
@@ -43,9 +44,10 @@ def main() -> int:
     from miniserve.engine.request import SamplingParams
     from miniserve.model.generate import greedy_generate
     from miniserve.model.qwen3 import Qwen3Config, Qwen3ForCausalLM
-    from miniserve.model.weights import QWEN3_0_6B, load_config, load_weights, model_path
+    from miniserve.model.weights import load_config, load_weights, model_path, spec_for
 
-    path = model_path(QWEN3_0_6B, download=False)
+    spec = spec_for(args.model)
+    path = model_path(spec, download=False)
     tokenizer = AutoTokenizer.from_pretrained(path)
     model = Qwen3ForCausalLM(Qwen3Config.from_dict(load_config(path)), load_weights(path))
     prompts, encode = load_prompts()
@@ -53,7 +55,7 @@ def main() -> int:
         device=torch.cuda.get_device_name(),
         capability=list(torch.cuda.get_device_capability()),
         torch=torch.__version__,
-        model=f"{QWEN3_0_6B.repo_id}@{QWEN3_0_6B.revision}",
+        model=f"{spec.repo_id}@{spec.revision}",
         prompts={},
     )
     ids = {name: encode(tokenizer, p) for name, (p, _) in prompts.items()}

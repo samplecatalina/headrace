@@ -183,6 +183,7 @@ def _toy_spec_engine(
         eng.draft.use_first_graphs = True
     eng.gamma = gamma
     eng.spec_stats = dict(rounds=0, rows=0, proposed=0, accepted=0, tokens=0)
+    eng.round_hook = None
     return eng
 
 
@@ -226,6 +227,29 @@ def test_speculation_does_not_change_the_output(gamma, agree, chunk, graphs):
     if agree == "never":
         assert eng.acceptance == 0.0
         assert eng.tokens_per_round == 1.0
+
+
+@pytest.mark.parametrize("agree", ["always", "sometimes", "never"])
+def test_round_hook(agree):
+    """E3: one call per row per round; a request's rounds tile its output after the first token,
+    and the counts add up to spec_stats."""
+    eng = _toy_spec_engine(64, 4, 3, agree)
+    seen: dict[int, list[tuple[int, int, int, int]]] = {}
+    eng.round_hook = lambda req, start, n, acc, kept: seen.setdefault(req.rid, []).append((start, n, acc, kept))
+    params = SamplingParams(17)
+    reqs = [eng.add_request(p, params) for p in PROMPTS]
+    while eng.has_unfinished:
+        eng.step()
+    for r in reqs:
+        rounds = seen[r.rid]
+        pos = 1  # the first output token comes from the prefill
+        for start, n, acc, kept in rounds:
+            assert start == pos and n == 3 and 0 <= acc <= n and 1 <= kept <= acc + 1
+            pos += kept
+        assert pos == len(r.output_ids) == 17
+    flat = [x for v in seen.values() for x in v]
+    s = eng.spec_stats
+    assert (len(flat), sum(x[1] for x in flat), sum(x[2] for x in flat)) == (s["rows"], s["proposed"], s["accepted"])
 
 
 @pytest.mark.parametrize("gamma", [0, 1, 3])

@@ -30,12 +30,14 @@ sampled in a background thread while the benchmark runs.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import platform
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 FIELDS = (
     "name,clocks.current.sm,clocks.current.memory,temperature.gpu,power.draw,enforced.power.limit,"
@@ -58,6 +60,11 @@ DEVICES = {
     "NVIDIA GeForce RTX 4060 Laptop GPU": DeviceProfile("results/rtx4060-laptop", 140.0, True, 2048),
     "NVIDIA L40S": DeviceProfile("results/l40s", None, False, 1024),
     "NVIDIA H100 80GB HBM3": DeviceProfile("results/h100", None, False, 1024),
+    # A rented H800 (SXM or PCIe); the name nvidia-smi reports is checked on the first boot
+    # with a GPU, so every spelling it may take maps to one results directory.
+    "NVIDIA H800": DeviceProfile("results/h800", None, False, 1024),
+    "NVIDIA H800 80GB HBM3": DeviceProfile("results/h800", None, False, 1024),
+    "NVIDIA H800 PCIe": DeviceProfile("results/h800", None, False, 1024),
 }
 
 
@@ -301,6 +308,29 @@ def environment() -> dict:
             ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"], capture_output=True, text=True
         ).stdout.strip(),
         cpu=cpu,
+        **build_environment(),
+    )
+
+
+def _first_line(cmd: list[str]) -> str:
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return "unavailable"
+    lines = [l for l in out.splitlines() if l.strip()]
+    return lines[-1].strip() if cmd[0] == "nvcc" and lines else (lines[0].strip() if lines else "unavailable")
+
+
+def build_environment() -> dict:
+    """What the code was built and resolved with: the lock file's hash, the host compiler and
+    nvcc versions, and the image (``MINISERVE_IMAGE_ID``, set by whoever starts the container or
+    the instance; empty when nobody did)."""
+    lock = Path(__file__).resolve().parents[1] / "uv.lock"
+    return dict(
+        uv_lock_sha256=hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else "",
+        cxx=_first_line([os.environ.get("CXX", "g++"), "--version"]),
+        nvcc=_first_line(["nvcc", "--version"]),
+        image_id=os.environ.get("MINISERVE_IMAGE_ID", ""),
     )
 
 

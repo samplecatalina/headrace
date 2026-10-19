@@ -107,6 +107,7 @@ int RadixTree::evict(int num_blocks) {
       freed += static_cast<int>(node->blocks.size());
       remove_leaf(node);  // re-indexes the parent, which may now be an evictable leaf
     }
+    count_eviction(freed);
     return freed;
   }
   // The reference algorithm: collect every unlocked leaf, heapify, pop; a parent left
@@ -134,6 +135,7 @@ int RadixTree::evict(int num_blocks) {
     remove_leaf(node);
     if (evictable(parent)) heap.push({{parent->last_access, parent->uid}, parent});
   }
+  count_eviction(freed);
   return freed;
 }
 

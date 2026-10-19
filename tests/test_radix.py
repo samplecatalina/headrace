@@ -164,6 +164,21 @@ def test_lru_eviction_order_and_parent_promotion(make):
     t.check_invariants()
 
 
+def test_eviction_counters(make):
+    """E2: evict() calls that freed a block, and blocks freed, clear() included."""
+    t, a = _tree(make, 8)
+    assert (t.num_evictions, t.num_evicted_blocks) == (0, 0)
+    _cache(t, a, [1, 1, 1, 1, 2, 2, 2, 2])
+    _cache(t, a, [4, 4, 4, 4])
+    assert t.evict(1) == 2 and (t.num_evictions, t.num_evicted_blocks) == (1, 2)  # a whole two-block node
+    assert t.evict(5) == 1 and (t.num_evictions, t.num_evicted_blocks) == (2, 3)
+    assert t.evict(1) == 0 and (t.num_evictions, t.num_evicted_blocks) == (2, 3)  # nothing to free
+    _cache(t, a, [3, 3, 3, 3, 3, 3, 3, 3])
+    t.clear()
+    assert (t.num_evictions, t.num_evicted_blocks) == (3, 5)
+    t.check_invariants()
+
+
 def test_locked_nodes_are_never_evicted(make):
     t, a = _tree(make, 8)
     _cache(t, a, [1, 1, 1, 1, 2, 2, 2, 2])
