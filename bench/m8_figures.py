@@ -24,6 +24,8 @@ import random
 import statistics
 from collections import defaultdict
 
+from matplotlib.ticker import FuncFormatter, LogLocator, MaxNLocator, NullFormatter
+
 from bench.charts import INK, INK_2, MARKERS, SERIES, SURFACE, figure, plt, style
 
 ALPHA_LABELS = ("think", "tool_call", "answer", "cite", "copied", "other")
@@ -59,6 +61,14 @@ def quartiles(xs: list[float]) -> tuple[float, float, float]:
         return xs[0], xs[0], xs[0]
     q = statistics.quantiles(xs, n=4, method="inclusive")
     return q[0], statistics.median(xs), q[2]
+
+
+def plain_log(axis) -> None:
+    """A log axis labelled with plain numbers at 1, 2 and 5 times the decades (the default minor
+    labels collide, and decades alone leave a short range unlabelled)."""
+    axis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
+    axis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    axis.set_minor_formatter(NullFormatter())
 
 
 def footer(fig, files: list[str]) -> None:
@@ -100,6 +110,7 @@ def pressure(agent: list[str], chat: list[str], out: str) -> str:
         ax.plot([c[0] for c in sorted(cut)], [c[1] for c in sorted(cut)], color=SERIES[i], marker=MARKERS[i],
                 linestyle=":", fillstyle="none", label=f"{label}: share of calls below 0.5")
     ax.set_xscale("log")
+    plain_log(ax.xaxis)
     ax.set_ylim(-0.03, 1.05)
     style(ax, "Survival against pressure", "share")
     ax.set_xlabel("rho (log scale)", color=INK_2, fontsize=9)
@@ -121,6 +132,7 @@ def pressure(agent: list[str], chat: list[str], out: str) -> str:
         bx.plot(xs, ys, color=SERIES[i % len(SERIES)], marker=MARKERS[i % len(MARKERS)],
                 label=os.path.basename(f)[: -len(".csv")])
     bx.set_xscale("log")
+    plain_log(bx.xaxis)
     bx.set_ylim(-0.03, 1.05)
     style(bx, "Survival against the gap's turnover", "median survival")
     bx.set_xlabel("tokens written during the gap / pool (log scale)", color=INK_2, fontsize=9)
@@ -154,13 +166,17 @@ def ttft(files: list[str], out: str) -> str:
                    label=f"{name} {arm}")
         bx.scatter(new, [int(c["prompt_len"]) for c in calls], s=10, facecolors="none", edgecolors=color, alpha=0.3)
     ax.set_yscale("log")
+    plain_log(ax.yaxis)
     style(ax, "Time to first token", "ms (log scale)")
     ax.set_xlabel("call index k", color=INK_2, fontsize=9)
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
     ax.legend(frameon=False, fontsize=8, labelcolor=INK)
     lim = bx.get_xlim()
     bx.plot(lim, lim, color=INK_2, linewidth=0.8)
     bx.set_xscale("log")
     bx.set_yscale("log")
+    plain_log(bx.xaxis)
+    plain_log(bx.yaxis)
     style(bx, "Prefill computed per call", "tokens (log scale)")
     bx.set_xlabel("new tokens of the call (log scale)", color=INK_2, fontsize=9)
     bx.legend(frameon=False, fontsize=8, labelcolor=INK)
@@ -235,7 +251,7 @@ def labels(spec: list[str], self_bound: str | None, mtbench: str | None, out: st
     if self_bound:
         b = statistics.median(float(r["spec_alpha"]) for r in rows(self_bound))
         ax.axhline(b, color=INK_2, linestyle="--", linewidth=1)
-        ax.text(len(groups) - 0.5, b + 0.01, f"self-speculation bound {b:.2f}", ha="right", fontsize=8, color=INK_2)
+        ax.text(-0.45, b + 0.015, f"self-speculation bound {b:.2f}", ha="left", va="bottom", fontsize=8, color=INK_2)
     ax.set_xticks(range(len(groups)))
     ax.set_xticklabels([f"{g}\n{shares[g]:.0%}" if g in shares else g for g in groups], fontsize=9, color=INK_2)
     ax.set_ylim(0, 1.08)
