@@ -210,12 +210,16 @@ def labels(spec: list[str], self_bound: str | None, mtbench: str | None, out: st
         "trajectories resampled).\nUnder each group: its share of the output tokens.", panels=1)
     shares, groups = {}, list(ALPHA_LABELS)
     series, errs = {}, {}
+    # One series per gamma, whether the gammas come from separate files or from the arms of
+    # one --ablate spec run.
+    by_gamma: dict[str, list[list[dict]]] = defaultdict(list)
     for f in spec:
-        agg_rows = runs_of(f, "spec")
-        gamma = agg_rows[0][0]["spec_gamma"]
+        for agg, srows in runs_of(f, "spec"):
+            by_gamma[agg["spec_gamma"]].append(srows)
+    for gamma, runs in sorted(by_gamma.items(), key=lambda kv: int(kv[0])):
         per = defaultdict(lambda: defaultdict(lambda: [0, 0]))
         tokens = defaultdict(int)
-        for _, srows in agg_rows:
+        for srows in runs:
             for r in srows:
                 c = per[r["label"]][r["trajectory"]]
                 c[0] += int(r["proposed"])
