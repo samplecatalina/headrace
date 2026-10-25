@@ -11,7 +11,7 @@
 #                               tunnel reaches it), pool P_FULL, a request log per start
 #
 # Environment: MODEL (DR-Tulu-8B), DRAFT (0.6B), GPU (H800), RESULTS (results/h800),
-# P_FULL (160000), PORT (30001), SAMPLING_DEFAULTS (model: fill what a request leaves out from
+# P_FULL (160000), PORT (30001), BIND (127.0.0.1: reachable through an SSH tunnel only), SAMPLING_DEFAULTS (model: fill what a request leaves out from
 # the model's generation_config.json, as vLLM does by default; openai: leave the API defaults).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -20,7 +20,7 @@ source "$HERE/lib.sh"
 REPO=${REPO:-$(cd "$HERE/.." && pwd)}
 cd "$REPO"
 MODEL=${MODEL:-DR-Tulu-8B} DRAFT=${DRAFT:-0.6B} GPU=${GPU:-H800}
-RESULTS=${RESULTS:-results/h800} P_FULL=${P_FULL:-160000} PORT=${PORT:-30001}
+RESULTS=${RESULTS:-results/h800} P_FULL=${P_FULL:-160000} PORT=${PORT:-30001} BIND=${BIND:-127.0.0.1}
 SAMPLING_DEFAULTS=${SAMPLING_DEFAULTS:-model}
 LOGS=${LOGS:-$DATA/logs} RECORD=${RECORD:-$DATA/m8}
 WARMUP_MIN_S=${WARMUP_MIN_S:-30}
@@ -54,10 +54,10 @@ case $cmd in
   serve)
     must "preflight" bash autodl/preflight.sh --gpu "$GPU"
     log=$RECORD/requests_$(date +%Y%m%dT%H%M%S).jsonl
-    el "serving $MODEL on 127.0.0.1:$PORT, pool $P_FULL, sampling defaults $SAMPLING_DEFAULTS, request log $log"
+    el "serving $MODEL on $BIND:$PORT, pool $P_FULL, sampling defaults $SAMPLING_DEFAULTS, request log $log"
     ( for i in $(seq 1 600); do curl -sf "http://127.0.0.1:$PORT/health" >/dev/null && break; sleep 2; done
       curl -s "http://127.0.0.1:$PORT/server_info" > "${log%.jsonl}.server_info.json" && el "server ready; /server_info saved" ) &
-    exec python -m miniserve.server --model "$MODEL" --host 127.0.0.1 --port "$PORT" --kv-pool-tokens "$P_FULL" \
+    exec python -m miniserve.server --model "$MODEL" --host "$BIND" --port "$PORT" --kv-pool-tokens "$P_FULL" \
       --request-log "$log" --sampling-defaults "$SAMPLING_DEFAULTS";;
   *) echo "usage: bash autodl/g1.sh check|serve" >&2; exit 2;;
 esac

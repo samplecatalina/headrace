@@ -35,7 +35,8 @@ cell_args() {
   for ((i = 0; i < ${#a[@]}; i++)); do
     v=${a[i]}
     case $v in
-      --kv-pool-tokens) v=$(python -c "x=int(${a[i+1]}*$POOL_SCALE)//16*16; c='$POOL_CAP'; print(min(x, int(c)) if c else x)"); out+=(--kv-pool-tokens "$v"); i=$((i + 1));;
+      --kv-pool-tokens) v=$(awk -v x="${a[i+1]}" -v s="$POOL_SCALE" -v c="$POOL_CAP" 'BEGIN { v = int(x * s / 16) * 16; if (c != "" && v > c + 0) v = c + 0; print v }')
+                        out+=(--kv-pool-tokens "$v"); i=$((i + 1));;
       --trajectories) v=${a[i+1]}; [ -n "$TRAJ" ] && [ "$TRAJ" -lt "$v" ] && v=$TRAJ; out+=(--trajectories "$v"); i=$((i + 1));;
       --rounds) out+=(--rounds "${ROUNDS:-${a[i+1]}}"); i=$((i + 1));;
       *) out+=("$v");;
