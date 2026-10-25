@@ -1,0 +1,25 @@
+# The measurement matrix: one line per cell, one process per cell. Columns: cell, output
+# name (results/<device>/<name>.csv, .calls.csv, .spec.csv and a sidecar per run), then the
+# arguments of bench/offline.py. ${VAR} is expanded from the environment g2.sh sets up.
+#
+# Prefix reuse and pressure (agent trace, 40 trajectories, cache on, 3 rounds):
+a1	m8_5_a1	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens 40000 --gap-scale 1 --rounds 3
+a2	m8_5_a2	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens 80000 --gap-scale 1 --rounds 3
+a3	m8_5_a3	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 3
+a4	m8_5_a4	--workload trace --trace ${TRACE} --trajectories 40 --agents 4 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 3
+a5	m8_5_a5	--workload trace --trace ${TRACE} --trajectories 40 --agents 64 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 3
+a6	m8_5_a6	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens 80000 --gap-scale 0 --rounds 3
+a7	m8_5_a7	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens 80000 --gap-scale 4 --rounds 3
+a8	m8_5_a8	--workload trace --trace ${TRACE} --trajectories 40 --agents 20 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 3
+# Chat control at the two ends: as many conversations in flight as give the same pressure.
+c1	m8_5_c1	--workload trace --trace ${CHAT_TRACE} --trajectories ${CHAT_TRAJ} --agents ${CHAT_AGENTS} --max-running 256 --kv-pool-tokens 40000 --gap-scale 1 --rounds 3
+c2	m8_5_c2	--workload trace --trace ${CHAT_TRACE} --trajectories ${CHAT_TRAJ} --agents ${CHAT_AGENTS} --max-running 256 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 3
+# Cache on and off, alternating in one process (3 runs per arm):
+b1	m8_5_b1	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens 40000 --gap-scale 1 --ablate radix --rounds 3
+b2	m8_5_b2	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens ${P_FULL} --gap-scale 1 --ablate radix --rounds 3
+b3	m8_5_b3	--workload trace --trace ${CHAT_TRACE} --trajectories ${CHAT_TRAJ} --agents ${CHAT_AGENTS} --max-running 256 --kv-pool-tokens ${P_FULL} --gap-scale 1 --ablate radix --rounds 3
+# Acceptance by label (speculative path: no prefix cache, no overlap, at most 8 running; gaps
+# do not change greedy acceptance, so they are not replayed):
+s12	m8_6_s12	--workload trace --trace ${TRACE} --agents 8 --max-running 8 --gap-scale 0 --spec-draft ${DRAFT} --disable-radix --disable-overlap --ablate spec --arms spec_g2 spec_g4 --rounds 1
+s3	m8_6_s3	--workload mtbench --groups 10 --per-group 8 --output-len 256 --max-running 8 --spec-draft ${DRAFT} --disable-radix --disable-overlap --ablate spec --arms spec_g4 --rounds 1
+s4	m8_6_s4	--workload trace --trace ${TRACE} --trajectories 20 --agents 8 --max-running 8 --gap-scale 0 --spec-draft same --disable-radix --disable-overlap --ablate spec --arms spec_g4 --rounds 1

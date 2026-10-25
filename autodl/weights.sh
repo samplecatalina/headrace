@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Model weights on the data disk, checked file by file against weights.sha256.
+#   bash autodl/weights.sh [MODEL ...]     download (default: DR-Tulu-8B 0.6B), the MT-Bench
+#                                          prompts, then verify
+#   bash autodl/weights.sh --verify        verify only
+#   bash autodl/weights.sh --backup        verify, then copy the snapshots to the file storage
+#   bash autodl/weights.sh --restore       copy them back from the file storage, then verify
+# HF_ENDPOINT may name a mirror; the hashes, not the host, decide what is accepted.
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+source "$HERE/env.sh"
+source "$HERE/lib.sh"
+REPO=${REPO:-$(cd "$HERE/.." && pwd)}
+STORE=${STORE:-/root/autodl-fs/miniserve-weights}
+MANIFEST=${MANIFEST:-$HERE/weights.sha256}
+HUB=$HF_HOME/hub
+mode=download; models=()
+for a in "$@"; do case $a in --verify|--backup|--restore) mode=${a#--};; *) models+=("$a");; esac; done
+[ ${#models[@]} -gt 0 ] || models=(DR-Tulu-8B 0.6B)
+
+snapdir() { echo "$HUB/models--${1//\//--}/snapshots/$2"; }
+# The repositories of the registered names asked for (the manifest is keyed by repository).
+repos() { ( cd "$REPO" && for m in "${models[@]}"; do python -c "from miniserve.model.weights import spec_for; print(spec_for('$m').repo_id)" || exit 1; done ); }
+
+verify() {
+  local bad=0 n=0 sum repo rev file f got wanted
+  wanted=" $(repos | tr '\n' ' ') " || return 1
+  while read -r sum repo rev file; do
+    [ -z "$sum" ] || [ "${sum:0:1}" = "#" ] && continue
+    case "$wanted" in *" $repo "*) ;; *) continue;; esac
+    f=$(snapdir "$repo" "$rev")/$file
+    if [ ! -e "$f" ]; then echo "  missing $repo $file"; bad=$((bad + 1)); continue; fi
+    got=$(sha256sum "$(readlink -f "$f")" | cut -d' ' -f1)
+    if [ "$got" = "$sum" ]; then n=$((n + 1)); else echo "  MISMATCH $repo $file: $got"; bad=$((bad + 1)); fi
+  done < "$MANIFEST"
+  echo "  $n file(s) match, $bad bad"
+  [ $bad = 0 ] && [ $n -gt 0 ]
+}
+
+download() {
+  [ -f /etc/network_turbo ] && source /etc/network_turbo >/dev/null
+  ( cd "$REPO" && python -m miniserve.tools.fetch_weights "${models[@]}" && python -c "from bench import mtbench; print('  mt-bench prompts:', len(mtbench.questions()))" )
+  local rc=$?; unset http_proxy https_proxy; return $rc
+}
+
+backup() { mkdir -p "$STORE" && for r in $(repos); do rsync -a "$HUB/models--${r//\//--}" "$STORE/" || return 1; done; du -sh "$STORE"; }
+restore() { mkdir -p "$HUB" && for r in $(repos); do rsync -a "$STORE/models--${r//\//--}" "$HUB/" || return 1; done; }
+
+case $mode in
+  download) must "download ${models[*]}" download; must "verify" verify;;
+  verify) must "verify" verify;;
+  backup) must "verify" verify; must "copy to $STORE" backup;;
+  restore) must "copy from $STORE" restore; must "verify" verify;;
+esac
+finish

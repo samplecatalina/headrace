@@ -1,0 +1,9 @@
+# sha256  repository  revision  file -- the Hugging Face LFS records of the pinned snapshots.
+# A file downloaded through any mirror must hash to these values.
+fc236c3bb1c4f5e73494ffd207b9e5e84e75ebb06fac5950cf45ef33592a47a9  rl-research/DR-Tulu-8B  80181f15805fe8532efe24ec233717678fd66588  model-00001-of-00004.safetensors
+589172d95c640603cd59b0ca7b9229234c780eba298bba21157f7eb7e647c744  rl-research/DR-Tulu-8B  80181f15805fe8532efe24ec233717678fd66588  model-00002-of-00004.safetensors
+aa1dbab1af76fdb26f887abb78937dcd8ace9b37066f60019c46c65ddb180f12  rl-research/DR-Tulu-8B  80181f15805fe8532efe24ec233717678fd66588  model-00003-of-00004.safetensors
+914467822b275bfd4d8c1b9e55262599a27202711445b697d27308af12bea46e  rl-research/DR-Tulu-8B  80181f15805fe8532efe24ec233717678fd66588  model-00004-of-00004.safetensors
+aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4  rl-research/DR-Tulu-8B  80181f15805fe8532efe24ec233717678fd66588  tokenizer.json
+f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b  Qwen/Qwen3-0.6B  c1899de289a04d12100db370d81485cdf75e47ca  model.safetensors
+aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4  Qwen/Qwen3-0.6B  c1899de289a04d12100db370d81485cdf75e47ca  tokenizer.json
