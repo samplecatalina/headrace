@@ -41,9 +41,12 @@ PY
 if [ $NO_GPU = 0 ]; then
   name=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1) || fail "nvidia-smi failed"
   [[ "$name" == *"$GPU_WANTED"* ]] || fail "GPU is '$name', expected '$GPU_WANTED'"
-  drv=$(nvidia-smi | sed -n 's/.*CUDA Version: *\([0-9.]*\).*/\1/p' | head -1)
-  python -c "import sys; a=tuple(map(int,'$drv'.split('.'))); sys.exit(0 if a >= (12, 8) else 1)" \
+  # The driver's own answer (cuDriverGetVersion); nvidia-smi's banner changes wording across drivers.
+  drv=$(python -c "import ctypes; v = ctypes.c_int(); ctypes.CDLL('libcuda.so.1').cuDriverGetVersion(ctypes.byref(v)); print(f'{v.value // 1000}.{v.value % 1000 // 10}')") \
+    || fail "cannot ask the driver for its CUDA version (libcuda.so.1)"
+  python -c "import sys; sys.exit(0 if tuple(map(int, '$drv'.split('.'))) >= (12, 8) else 1)" \
     || fail "the driver supports CUDA $drv, the locked torch needs 12.8"
+  echo "driver supports CUDA $drv"
   nvidia-smi --query-gpu=name,driver_version,memory.total,power.max_limit,clocks.max.sm --format=csv
   python -c "import torch; assert torch.cuda.is_available(); print('torch sees', torch.cuda.get_device_name(0), torch.cuda.get_device_capability(0))" \
     || fail "torch does not see the GPU"
