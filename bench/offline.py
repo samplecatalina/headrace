@@ -490,7 +490,8 @@ def main() -> int:
         warmup = sidecar.warm_up(gpu, once, args.warmup_min_s, args.warmup_max_s,
                                  arms=arms, before=lambda arm: set_arm(eng, arm))
         if not warmup["settled_by"]:
-            print(f"SM clock not settled after {warmup['seconds']:.0f} s of warm-up", file=sys.stderr)
+            print(f"SM clock not settled after {warmup['seconds']:.0f} s of warm-up ({warmup['runs']} passes, "
+                  f"--warmup-max-s {args.warmup_max_s:g})", file=sys.stderr)
             return 3
 
         if args.workload != "trace":
@@ -536,9 +537,10 @@ def main() -> int:
                     e2e_p99_ms=round(pct(r.e2e, 99) * 1e3, 1),
                     e2e_short_mean_ms=round(statistics.mean(r.e2e_short) * 1e3, 1) if r.e2e_short else "",
                     e2e_long_p99_ms=round(pct(r.e2e_long, 99) * 1e3, 1) if r.e2e_long else "",
-                    itl_p50_ms=round(pct(r.itl, 50) * 1e3, 2),
-                    itl_p99_ms=round(pct(r.itl, 99) * 1e3, 2),
-                    itl_max_ms=round(max(r.itl) * 1e3, 2),
+                    # One output token per request (a prefill measurement) leaves no gaps.
+                    itl_p50_ms=round(pct(r.itl, 50) * 1e3, 2) if r.itl else "",
+                    itl_p99_ms=round(pct(r.itl, 99) * 1e3, 2) if r.itl else "",
+                    itl_max_ms=round(max(r.itl) * 1e3, 2) if r.itl else "",
                     output_tok_s=round(r.output_tokens / r.span_s, 1),
                     span_s=round(r.span_s, 3),
                     prefill_tokens_computed=r.prefill_tokens_computed,

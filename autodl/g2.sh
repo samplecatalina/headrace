@@ -11,6 +11,9 @@
 # Scaling for a rehearsal on a smaller GPU: POOL_SCALE multiplies every pool, POOL_CAP caps
 # it, TRAJ caps the trajectories of a cell, ROUNDS replaces the rounds, MAX_CONTEXT drops
 # trajectories with a call larger than that, WARMUP_MIN_S shortens the warm-up.
+# WARMUP_MAX_S (300) bounds each cell's warm-up. A trace warm-up pass replays whole
+# trajectories, and the per-pass settling rule compares two passes of the same arm, so a
+# two-arm cell needs three passes: bench/offline.py's own 90 s is sized for short workloads.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 source "$HERE/env.sh"
@@ -22,6 +25,7 @@ export TRACE=${TRACE:-$DATA/traces/recorded.trace.jsonl} CHAT_TRACE=${CHAT_TRACE
 export CHAT_AGENTS=${CHAT_AGENTS:-128} CHAT_TRAJ=${CHAT_TRAJ:-464}
 RESULTS=${RESULTS:-results/h800} LOGS=${LOGS:-$DATA/logs} CELLS=${CELLS:-$HERE/g2_cells.tsv}
 POOL_SCALE=${POOL_SCALE:-1} POOL_CAP=${POOL_CAP:-} TRAJ=${TRAJ:-} ROUNDS=${ROUNDS:-} MAX_CONTEXT=${MAX_CONTEXT:-} WARMUP_MIN_S=${WARMUP_MIN_S:-}
+WARMUP_MAX_S=${WARMUP_MAX_S:-300}
 mkdir -p "$LOGS" "$RESULTS"
 LOG=$LOGS/g2_$(date +%Y%m%dT%H%M%S).log
 exec > >(tee -a "$LOG") 2>&1
@@ -45,6 +49,7 @@ cell_args() {
   if [ -n "$TRAJ" ] && [[ " ${out[*]} " == *" --workload trace "* ]] && [[ " ${out[*]} " != *" --trajectories "* ]]; then out+=(--trajectories "$TRAJ"); fi
   if [ -n "$MAX_CONTEXT" ] && [[ " ${out[*]} " == *" --workload trace "* ]]; then out+=(--max-context "$MAX_CONTEXT"); fi
   [ -n "$WARMUP_MIN_S" ] && out+=(--warmup-min-s "$WARMUP_MIN_S")
+  out+=(--warmup-max-s "$WARMUP_MAX_S")
   printf '%q ' "${out[@]}"
 }
 
