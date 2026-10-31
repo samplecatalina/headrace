@@ -37,7 +37,11 @@ turbo() { if [ -f /etc/network_turbo ]; then source /etc/network_turbo >/dev/nul
 noturbo() { unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; }
 SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo
 
-disk() { df -h / "$DATA" | sed 's/^/  /'; }
+# What lands on the system disk (the saved image) is listed by directory: df alone does not say.
+disk() {
+  df -h / "$DATA" | sed 's/^/  /'
+  du -sh /opt/venv /opt/uv-python /usr/local/cuda-12.8 2>/dev/null | sed 's/^/  /' || true
+}
 
 apt_tools() {
   local need=()
