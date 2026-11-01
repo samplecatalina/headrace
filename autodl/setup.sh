@@ -7,9 +7,10 @@
 #   COMMIT=<sha> bash setup.sh        (from a copy of this directory, or from a clone)
 #
 # Steps: disk report; build tools from apt; nvcc 12.8 (only if the image has another
-# version); uv 0.9.28 from its GitHub release, checksum verified; Python 3.12 managed by
-# uv; the repository at COMMIT; the locked environment in /opt/venv; the run-time
-# environment in /etc/profile.d; the C++ core; the checks that need no GPU; cleanup.
+# version); Nsight Systems (only if there is no nsys); uv 0.9.28 from its GitHub release,
+# checksum verified; Python 3.12 managed by uv; the repository at COMMIT; the locked
+# environment in /opt/venv; the run-time environment in /etc/profile.d; the C++ core; the
+# checks that need no GPU; cleanup.
 #
 # Python packages come from the URLs in uv.lock. If that fails (those hosts can be slow
 # or unreachable from the instance), the same lock is exported with its hashes and
@@ -24,6 +25,7 @@ UV_VERSION=0.9.28
 PYPI_MIRROR=${PYPI_MIRROR:-https://mirrors.aliyun.com/pypi/simple/}
 TORCH_INDEX=${TORCH_INDEX:-https://download.pytorch.org/whl/cu128}
 CUDA_PKGS=${CUDA_PKGS:-"cuda-nvcc-12-8 cuda-cudart-dev-12-8 cuda-cccl-12-8 cuda-nvrtc-dev-12-8 libcublas-dev-12-8 libcurand-dev-12-8 cuda-nvtx-12-8 cuda-profiler-api-12-8"}
+NSYS_PKGS=${NSYS_PKGS:-cuda-nsight-systems-12-8}
 TESTS=${TESTS:-subset}   # subset | full | none: the CPU tests run at the end
 mkdir -p "$DATA/logs"
 LOG=$DATA/logs/setup_$(date +%Y%m%dT%H%M%S).log
@@ -40,7 +42,7 @@ SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo
 # What lands on the system disk (the saved image) is listed by directory: df alone does not say.
 disk() {
   df -h / "$DATA" | sed 's/^/  /'
-  du -sh /opt/venv /opt/uv-python /usr/local/cuda-12.8 2>/dev/null | sed 's/^/  /' || true
+  du -sh /opt/venv /opt/uv-python /usr/local/cuda-12.8 /opt/nvidia 2>/dev/null | sed 's/^/  /' || true
 }
 
 apt_tools() {
@@ -52,22 +54,35 @@ apt_tools() {
   $SUDO apt-get update -qq && DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq --no-install-recommends $(printf '%s\n' "${pkgs[@]}" | sort -u)
 }
 
+# NVIDIA's apt repository for this Ubuntu release, once (the .cn host serves the same files).
+cuda_repo() {
+  apt-cache policy cuda-nvcc-12-8 2>/dev/null | grep -q "Candidate: [0-9]" && return 0
+  . /etc/os-release
+  local rel=ubuntu${VERSION_ID//./} base
+  for base in https://developer.download.nvidia.com https://developer.download.nvidia.cn; do
+    if curl -fsSL -o /tmp/cuda-keyring.deb "$base/compute/cuda/repos/$rel/x86_64/cuda-keyring_1.1-1_all.deb"; then
+      $SUDO dpkg -i /tmp/cuda-keyring.deb && $SUDO apt-get update -qq && return 0
+    fi
+  done
+  return 1
+}
+
 nvcc_128() {
   for d in /usr/local/cuda-12.8 /usr/local/cuda; do
     if [ -x $d/bin/nvcc ] && $d/bin/nvcc --version | grep -q "release 12.8,"; then echo "  nvcc 12.8 at $d"; return 0; fi
   done
-  if ! apt-cache policy cuda-nvcc-12-8 2>/dev/null | grep -q "Candidate: [0-9]"; then
-    # NVIDIA's apt repository for this Ubuntu release (the .cn host serves the same files).
-    . /etc/os-release
-    local rel=ubuntu${VERSION_ID//./} base
-    for base in https://developer.download.nvidia.com https://developer.download.nvidia.cn; do
-      if curl -fsSL -o /tmp/cuda-keyring.deb "$base/compute/cuda/repos/$rel/x86_64/cuda-keyring_1.1-1_all.deb"; then
-        $SUDO dpkg -i /tmp/cuda-keyring.deb && $SUDO apt-get update -qq && break
-      fi
-    done
-  fi
+  cuda_repo || return 1
   DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq --no-install-recommends $CUDA_PKGS || return 1
   /usr/local/cuda-12.8/bin/nvcc --version | tail -2
+}
+
+# Nsight Systems for the timelines (about 0.9 GB under /opt/nvidia). Not fatal: the
+# measurements do not need it, and whether it can trace on this host is checked in G1.
+nsys_install() {
+  if command -v nsys >/dev/null; then nsys --version; return 0; fi
+  cuda_repo || return 1
+  DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq --no-install-recommends $NSYS_PKGS || return 1
+  nsys --version
 }
 
 install_uv() {
@@ -136,6 +151,7 @@ cleanup() {
 step "disk before" disk
 must "build tools (apt)" apt_tools
 must "nvcc 12.8" nvcc_128
+step "nsight systems" nsys_install
 must "uv $UV_VERSION" install_uv
 must "python 3.12" install_python
 must "repository" clone
