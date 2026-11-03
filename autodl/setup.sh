@@ -56,7 +56,7 @@ apt_tools() {
 
 # NVIDIA's apt repository for this Ubuntu release, once (the .cn host serves the same files).
 cuda_repo() {
-  apt-cache policy cuda-nvcc-12-8 2>/dev/null | grep -q "Candidate: [0-9]" && return 0
+  apt-cache policy cuda-nvcc-12-8 2>/dev/null | grep "Candidate: [0-9]" >/dev/null && return 0
   . /etc/os-release
   local rel=ubuntu${VERSION_ID//./} base
   for base in https://developer.download.nvidia.com https://developer.download.nvidia.cn; do
@@ -69,7 +69,7 @@ cuda_repo() {
 
 nvcc_128() {
   for d in /usr/local/cuda-12.8 /usr/local/cuda; do
-    if [ -x $d/bin/nvcc ] && $d/bin/nvcc --version | grep -q "release 12.8,"; then echo "  nvcc 12.8 at $d"; return 0; fi
+    if [ -x $d/bin/nvcc ] && $d/bin/nvcc --version | grep "release 12.8," >/dev/null; then echo "  nvcc 12.8 at $d"; return 0; fi
   done
   cuda_repo || return 1
   DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq --no-install-recommends $CUDA_PKGS || return 1

@@ -39,7 +39,7 @@ assert sys.version_info[:2] == (3, 12), sys.version
 print("python", sys.version.split()[0], "torch", torch.__version__, "cuda", torch.version.cuda, "flashinfer", flashinfer.__version__)
 PY
 if [ $NO_GPU = 0 ]; then
-  name=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1) || fail "nvidia-smi failed"
+  name=$(nvidia-smi --query-gpu=name --format=csv,noheader | awk 'NR == 1') || fail "nvidia-smi failed"
   [[ "$name" == *"$GPU_WANTED"* ]] || fail "GPU is '$name', expected '$GPU_WANTED'"
   # The driver's own answer (cuDriverGetVersion); nvidia-smi's banner changes wording across drivers.
   drv=$(python -c "import ctypes; v = ctypes.c_int(); ctypes.CDLL('libcuda.so.1').cuDriverGetVersion(ctypes.byref(v)); print(f'{v.value // 1000}.{v.value % 1000 // 10}')") \
