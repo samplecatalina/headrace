@@ -34,7 +34,8 @@ minicore() { python -c "import miniserve.cache._minicore" 2>/dev/null || make mi
 offline() { python -m bench.offline --model "$MODEL" --results-dir "$RESULTS" --warmup-min-s "$WARMUP_MIN_S" "$@"; }
 nsys_probe() {
   command -v nsys >/dev/null || { echo "  no nsys on PATH"; return 1; }
-  nsys profile -q -o "$LOGS/nsys_probe" --force-overwrite true --trace=cuda \
+  # (nsys profile has no quiet flag in 2024.6 or 2026.1; nsys stats does)
+  nsys profile -o "$LOGS/nsys_probe" --force-overwrite true --trace=cuda \
       python -c "import torch; x = torch.randn(4096, 4096, device='cuda'); [x @ x for _ in range(10)]; torch.cuda.synchronize()" \
     && nsys stats -q -r cuda_gpu_kern_sum "$LOGS/nsys_probe.nsys-rep" | grep -qi gemm
 }
