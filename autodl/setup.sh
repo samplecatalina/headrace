@@ -25,7 +25,7 @@ UV_VERSION=0.9.28
 PYPI_MIRROR=${PYPI_MIRROR:-https://mirrors.aliyun.com/pypi/simple/}
 TORCH_INDEX=${TORCH_INDEX:-https://download.pytorch.org/whl/cu128}
 CUDA_PKGS=${CUDA_PKGS:-"cuda-nvcc-12-8 cuda-cudart-dev-12-8 cuda-cccl-12-8 cuda-nvrtc-dev-12-8 libcublas-dev-12-8 libcurand-dev-12-8 cuda-nvtx-12-8 cuda-profiler-api-12-8"}
-NSYS_PKGS=${NSYS_PKGS:-cuda-nsight-systems-12-8}
+NSYS_PKGS=${NSYS_PKGS:-nsight-systems-2026.1.3}   # the workstation's version: its reports open there as they are
 TESTS=${TESTS:-subset}   # subset | full | none: the CPU tests run at the end
 mkdir -p "$DATA/logs"
 LOG=$DATA/logs/setup_$(date +%Y%m%dT%H%M%S).log
@@ -76,8 +76,10 @@ nvcc_128() {
   /usr/local/cuda-12.8/bin/nvcc --version | tail -2
 }
 
-# Nsight Systems for the timelines (about 0.9 GB under /opt/nvidia). Not fatal: the
-# measurements do not need it, and whether it can trace on this host is checked in G1.
+# Nsight Systems for the timelines (under /opt/nvidia). Not fatal: the measurements do not
+# need it, and whether it can trace on this host is checked in G1. Not the one CUDA 12.8
+# pairs with (2024.6.2): under WSL2 that version records no kernels, so the workstation
+# could not check the probe with it.
 nsys_install() {
   if command -v nsys >/dev/null; then nsys --version; return 0; fi
   cuda_repo || return 1
