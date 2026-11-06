@@ -6,6 +6,10 @@
 #
 #   COMMIT=<sha> bash setup.sh        (from a copy of this directory, or from a clone)
 #
+# When the instance cannot clone REPO_URL (no credentials for a private remote), clone a
+# bundle copied over ssh instead (git bundle create headrace.bundle --all; git clone
+# headrace.bundle $REPO): an existing clone is fetched from its own origin, here the bundle.
+#
 # Steps: disk report; build tools from apt; nvcc 12.8 (only if the image has another
 # version); Nsight Systems (only if there is no nsys); uv 0.9.28 from its GitHub release,
 # checksum verified; Python 3.12 managed by uv; the repository at COMMIT; the locked
@@ -55,8 +59,11 @@ apt_tools() {
 }
 
 # NVIDIA's apt repository for this Ubuntu release, once (the .cn host serves the same files).
+# Skipped only when apt already offers the package about to be installed: a CUDA base image
+# has its CUDA packages installed but its apt sources and lists removed, so an installed
+# package says nothing about whether the repository is there.
 cuda_repo() {
-  apt-cache policy cuda-nvcc-12-8 2>/dev/null | grep "Candidate: [0-9]" >/dev/null && return 0
+  apt-cache policy "$1" 2>/dev/null | grep "Candidate: [0-9]" >/dev/null && return 0
   . /etc/os-release
   local rel=ubuntu${VERSION_ID//./} base
   for base in https://developer.download.nvidia.com https://developer.download.nvidia.cn; do
@@ -71,7 +78,7 @@ nvcc_128() {
   for d in /usr/local/cuda-12.8 /usr/local/cuda; do
     if [ -x $d/bin/nvcc ] && $d/bin/nvcc --version | grep "release 12.8," >/dev/null; then echo "  nvcc 12.8 at $d"; return 0; fi
   done
-  cuda_repo || return 1
+  cuda_repo cuda-nvcc-12-8 || return 1
   DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq --no-install-recommends $CUDA_PKGS || return 1
   /usr/local/cuda-12.8/bin/nvcc --version | tail -2
 }
@@ -82,7 +89,7 @@ nvcc_128() {
 # could not check the probe with it.
 nsys_install() {
   if command -v nsys >/dev/null; then nsys --version; return 0; fi
-  cuda_repo || return 1
+  cuda_repo "${NSYS_PKGS%% *}" || return 1
   DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq --no-install-recommends $NSYS_PKGS || return 1
   nsys --version
 }

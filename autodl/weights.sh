@@ -43,7 +43,12 @@ download() {
   local rc=$?; unset http_proxy https_proxy; return $rc
 }
 
-backup() { mkdir -p "$STORE" && for r in $(repos); do rsync -a "$HUB/models--${r//\//--}" "$STORE/" || return 1; done; du -sh "$STORE"; }
+# The file storage is a mount that exists only once it has been enabled for the region;
+# without it, mkdir would put the copy on the system disk and so into the saved image.
+off_system_disk() { local p=$1; while [ ! -e "$p" ]; do p=$(dirname "$p"); done; [ "$(df --output=target "$p" | tail -1)" != / ]; }
+backup() {
+  off_system_disk "$STORE" || { echo "  $STORE is on the system disk (is the file storage mounted?); not copying"; return 1; }
+  mkdir -p "$STORE" && for r in $(repos); do rsync -a "$HUB/models--${r//\//--}" "$STORE/" || return 1; done; du -sh "$STORE"; }
 restore() { mkdir -p "$HUB" && for r in $(repos); do rsync -a "$STORE/models--${r//\//--}" "$HUB/" || return 1; done; }
 
 case $mode in
