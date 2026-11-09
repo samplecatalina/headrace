@@ -60,16 +60,22 @@ apt_tools() {
 
 # NVIDIA's apt repository for this Ubuntu release, once (the .cn host serves the same files).
 # Skipped only when apt already offers the package about to be installed: a CUDA base image
-# has its CUDA packages installed but its apt sources and lists removed, so an installed
-# package says nothing about whether the repository is there.
+# can have its CUDA packages, cuda-keyring among them, installed while its apt sources and
+# lists have been replaced by the platform's mirror. So an installed package says nothing
+# about whether the repository is there, and the source line is written here rather than
+# left to cuda-keyring: reinstalling the same version does not restore a deleted file.
 cuda_repo() {
   apt-cache policy "$1" 2>/dev/null | grep "Candidate: [0-9]" >/dev/null && return 0
   . /etc/os-release
   local rel=ubuntu${VERSION_ID//./} base
   for base in https://developer.download.nvidia.com https://developer.download.nvidia.cn; do
-    if curl -fsSL -o /tmp/cuda-keyring.deb "$base/compute/cuda/repos/$rel/x86_64/cuda-keyring_1.1-1_all.deb"; then
-      $SUDO dpkg -i /tmp/cuda-keyring.deb && $SUDO apt-get update -qq && return 0
-    fi
+    curl -fsSL -o /tmp/cuda-keyring.deb "$base/compute/cuda/repos/$rel/x86_64/cuda-keyring_1.1-1_all.deb" || continue
+    $SUDO dpkg -i /tmp/cuda-keyring.deb || return 1
+    echo "deb [signed-by=/usr/share/keyrings/cuda-archive-keyring.gpg] $base/compute/cuda/repos/$rel/x86_64/ /" \
+      | $SUDO tee /etc/apt/sources.list.d/cuda-$rel-x86_64.list >/dev/null
+    $SUDO apt-get update -qq || continue
+    apt-cache policy "$1" 2>/dev/null | grep "Candidate: [0-9]" >/dev/null && return 0
+    echo "  $1 is not in $base"
   done
   return 1
 }
