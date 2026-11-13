@@ -37,9 +37,12 @@ verify() {
   [ $bad = 0 ] && [ $n -gt 0 ]
 }
 
+# Plain HTTP rather than the Xet protocol by default: in the no-GPU mode (2 GB) the Xet
+# client downloading several 4 GB shards at once was killed for memory, while plain
+# streaming keeps the process near the size of the interpreter. HF_HUB_DISABLE_XET=0 undoes it.
 download() {
   [ -f /etc/network_turbo ] && source /etc/network_turbo >/dev/null
-  ( cd "$REPO" && python -m miniserve.tools.fetch_weights "${models[@]}" && python -c "from bench import mtbench; print('  mt-bench prompts:', len(mtbench.questions()))" )
+  ( cd "$REPO" && export HF_HUB_DISABLE_XET=${HF_HUB_DISABLE_XET:-1} && python -m miniserve.tools.fetch_weights "${models[@]}" && python -c "from bench import mtbench; print('  mt-bench prompts:', len(mtbench.questions()))" )
   local rc=$?; unset http_proxy https_proxy; return $rc
 }
 
