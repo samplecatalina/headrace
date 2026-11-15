@@ -42,7 +42,7 @@ verify() {
 # streaming keeps the process near the size of the interpreter. HF_HUB_DISABLE_XET=0 undoes it.
 download() {
   [ -f /etc/network_turbo ] && source /etc/network_turbo >/dev/null
-  ( cd "$REPO" && export HF_HUB_DISABLE_XET=${HF_HUB_DISABLE_XET:-1} && python -m miniserve.tools.fetch_weights "${models[@]}" && python -c "from bench import mtbench; print('  mt-bench prompts:', len(mtbench.questions()))" )
+  ( cd "$REPO" && export HF_HUB_DISABLE_XET=${HF_HUB_DISABLE_XET:-1} && python -m miniserve.tools.fetch_weights "${models[@]}" && python -m bench.mtbench )
   local rc=$?; unset http_proxy https_proxy; return $rc
 }
 
