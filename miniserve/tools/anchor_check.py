@@ -61,6 +61,9 @@ def main() -> int:
     ap.add_argument("--kv-pool-tokens", type=int, default=None, help="default: what the GPU memory allows")
     ap.add_argument("--attn-workspace-mb", type=int, default=None,
                     help="FlashInfer scratch buffer in MiB for both engines (default 128; an 8B model needs 512)")
+    ap.add_argument("--eps", type=float, default=None,
+                    help="tolerance for divergences and teacher-forced margins (default: tests/anchor.py's EPS, "
+                         "measured on Qwen3-0.6B; a larger model is measured on its own GPU)")
     ap.add_argument("--out", required=True, help="JSON report")
     args = ap.parse_args()
 
@@ -74,6 +77,8 @@ def main() -> int:
     from miniserve.spec.engine import SpecEngine
 
     prompts_mod, anchor = _load("prompts"), _load("anchor")
+    if args.eps is not None:
+        anchor.EPS = args.eps  # read at call time by check_against_reference and check_margins
     spec = spec_for(args.model)
     path = model_path(spec, download=False)
     tok = AutoTokenizer.from_pretrained(str(path))

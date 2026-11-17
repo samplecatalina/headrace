@@ -12,7 +12,10 @@
 #
 # Environment: MODEL (DR-Tulu-8B), DRAFT (0.6B), GPU (H800), RESULTS (results/h800),
 # ATTN_WS_MB (512: FlashInfer's scratch buffer in MiB; an 8B model overflows the 128 MiB default
-# when the speculative engine captures its verify graphs), P_FULL (160000), PORT (30001), BIND (127.0.0.1: reachable through an SSH tunnel only), SAMPLING_DEFAULTS (model: fill what a request leaves out from
+# when the speculative engine captures its verify graphs), ANCHOR_EPS (1.5: the anchor's tolerance for
+# divergences and teacher-forced margins; DR-Tulu-8B on the H800 reaches margins of 0.75 on correct
+# code over 12,224 tokens where Qwen3-0.6B stays at 0.25, so the 0.6B value of 0.5 is doubled from the
+# 8B's own maximum as it was from the 0.6B's), P_FULL (160000), PORT (30001), BIND (127.0.0.1: reachable through an SSH tunnel only), SAMPLING_DEFAULTS (model: fill what a request leaves out from
 # the model's generation_config.json, as vLLM does by default; openai: leave the API defaults).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -22,7 +25,7 @@ REPO=${REPO:-$(cd "$HERE/.." && pwd)}
 cd "$REPO"
 MODEL=${MODEL:-DR-Tulu-8B} DRAFT=${DRAFT:-0.6B} GPU=${GPU:-H800}
 RESULTS=${RESULTS:-results/h800} P_FULL=${P_FULL:-160000} PORT=${PORT:-30001} BIND=${BIND:-127.0.0.1}
-SAMPLING_DEFAULTS=${SAMPLING_DEFAULTS:-model} ATTN_WS_MB=${ATTN_WS_MB:-512}
+SAMPLING_DEFAULTS=${SAMPLING_DEFAULTS:-model} ATTN_WS_MB=${ATTN_WS_MB:-512} ANCHOR_EPS=${ANCHOR_EPS:-1.5}
 LOGS=${LOGS:-$DATA/logs} RECORD=${RECORD:-$DATA/m8}
 WARMUP_MIN_S=${WARMUP_MIN_S:-30}
 mkdir -p "$LOGS" "$RECORD" "$RESULTS"
@@ -51,7 +54,7 @@ case $cmd in
     must "C++ core" minicore
     must "env-check" make env-check
     must "roofline" python -m bench.roofline --results-dir "$RESULTS" --warmup-min-s "$WARMUP_MIN_S"
-    must "anchor ($MODEL, draft $DRAFT)" python -m miniserve.tools.anchor_check --model "$MODEL" --spec-draft "$DRAFT" --attn-workspace-mb "$ATTN_WS_MB" --out "$RESULTS/m8_4_anchor.json"
+    must "anchor ($MODEL, draft $DRAFT)" python -m miniserve.tools.anchor_check --model "$MODEL" --spec-draft "$DRAFT" --attn-workspace-mb "$ATTN_WS_MB" --eps "$ANCHOR_EPS" --out "$RESULTS/m8_4_anchor.json"
     must "decode baseline" offline --workload unique --groups 4 --per-group 8 --prefix-len 2048 --suffix-len 64 --output-len 256 --max-running 32 --rounds 3 --out m8_4_decode
     must "prefill baseline" offline --workload unique --groups 8 --per-group 8 --prefix-len 4096 --suffix-len 64 --output-len 1 --rounds 3 --out m8_4_prefill
     step "nsys traces kernels" nsys_probe
