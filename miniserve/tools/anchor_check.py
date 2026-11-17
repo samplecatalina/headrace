@@ -59,6 +59,8 @@ def main() -> int:
     ap.add_argument("--spec-draft", default=None, help="registered draft model for the speculative path")
     ap.add_argument("--spec-gamma", type=int, default=4)
     ap.add_argument("--kv-pool-tokens", type=int, default=None, help="default: what the GPU memory allows")
+    ap.add_argument("--attn-workspace-mb", type=int, default=None,
+                    help="FlashInfer scratch buffer in MiB for both engines (default 128; an 8B model needs 512)")
     ap.add_argument("--out", required=True, help="JSON report")
     args = ap.parse_args()
 
@@ -142,7 +144,7 @@ def main() -> int:
             if not r["ok"]:
                 failures.append(f"{name}: {label} together: {r['error']}")
 
-    eng = Engine(model, kv_pool_tokens=args.kv_pool_tokens)
+    eng = Engine(model, kv_pool_tokens=args.kv_pool_tokens, attn_workspace_mb=args.attn_workspace_mb)
     run_paths(eng, "engine")
     del eng
     gc.collect()
@@ -150,7 +152,8 @@ def main() -> int:
     if args.spec_draft:
         dpath = model_path(spec_for(args.spec_draft), download=False)
         draft = Qwen3ForCausalLM(Qwen3Config.from_dict(load_config(dpath)), load_weights(dpath))
-        eng = SpecEngine(model, draft, gamma=args.spec_gamma, kv_pool_tokens=args.kv_pool_tokens)
+        eng = SpecEngine(model, draft, gamma=args.spec_gamma, kv_pool_tokens=args.kv_pool_tokens,
+                         attn_workspace_mb=args.attn_workspace_mb)
         run_paths(eng, "spec")
         report["spec"] = dict(draft=f"{spec_for(args.spec_draft).repo_id}@{spec_for(args.spec_draft).revision}",
                               gamma=args.spec_gamma, acceptance=round(eng.acceptance, 4))

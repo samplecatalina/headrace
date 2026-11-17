@@ -7,7 +7,8 @@
 # Environment: MODEL (DR-Tulu-8B), DRAFT (0.6B), TRACE (the recorded agent trace),
 # CHAT_TRACE, CHAT_AGENTS and CHAT_TRAJ (the chat control: conversations in flight and in
 # total, chosen so that its pressure and prompt tokens match the agent cells), P_FULL
-# (160000), RESULTS (results/h800), GPU (H800).
+# (160000), RESULTS (results/h800), GPU (H800), ATTN_WS_MB (512: FlashInfer's scratch buffer in
+# MiB, passed to every cell; an 8B model overflows the 128 MiB default in the speculative cells).
 # Scaling for a rehearsal on a smaller GPU: POOL_SCALE multiplies every pool, POOL_CAP caps
 # it, TRAJ caps the trajectories of a cell, ROUNDS replaces the rounds, MAX_CONTEXT drops
 # trajectories with a call larger than that, WARMUP_MIN_S shortens the warm-up.
@@ -20,7 +21,7 @@ source "$HERE/env.sh"
 source "$HERE/lib.sh"
 REPO=${REPO:-$(cd "$HERE/.." && pwd)}
 cd "$REPO"
-export MODEL=${MODEL:-DR-Tulu-8B} DRAFT=${DRAFT:-0.6B} GPU=${GPU:-H800} P_FULL=${P_FULL:-160000}
+export MODEL=${MODEL:-DR-Tulu-8B} DRAFT=${DRAFT:-0.6B} GPU=${GPU:-H800} P_FULL=${P_FULL:-160000} ATTN_WS_MB=${ATTN_WS_MB:-512}
 export TRACE=${TRACE:-$DATA/traces/recorded.trace.jsonl} CHAT_TRACE=${CHAT_TRACE:-$DATA/traces/chat.trace.jsonl}
 export CHAT_AGENTS=${CHAT_AGENTS:-128} CHAT_TRAJ=${CHAT_TRAJ:-464}
 RESULTS=${RESULTS:-results/h800} LOGS=${LOGS:-$DATA/logs} CELLS=${CELLS:-$HERE/g2_cells.tsv}
@@ -55,7 +56,7 @@ cell_args() {
 
 run_cell() {
   local name=$1 out=$2 args=$3
-  eval "python -m bench.offline --model \"$MODEL\" --results-dir \"$RESULTS\" --out \"$out\" $args"
+  eval "python -m bench.offline --model \"$MODEL\" --results-dir \"$RESULTS\" --attn-workspace-mb \"$ATTN_WS_MB\" --out \"$out\" $args"
 }
 
 must "preflight" bash autodl/preflight.sh --gpu "$GPU"
