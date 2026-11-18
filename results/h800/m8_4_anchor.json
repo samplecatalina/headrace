@@ -1,0 +1,252 @@
+{
+  "device": "NVIDIA H800 PCIe",
+  "capability": [
+    9,
+    0
+  ],
+  "torch": "2.9.1+cu128",
+  "model": "rl-research/DR-Tulu-8B@80181f15805fe8532efe24ec233717678fd66588",
+  "eps": 1.5,
+  "stop_ids": [
+    151643,
+    151645
+  ],
+  "prompts": {
+    "short_en": {
+      "prompt_tokens": 5,
+      "reference_tokens": 128,
+      "reference_equals_hf": true,
+      "engine_alone": {
+        "tokens": 128,
+        "diverge_at": 0,
+        "gap_at_divergence": 0.125,
+        "max_margin": 0.125,
+        "ok": true,
+        "error": ""
+      },
+      "engine_together": {
+        "tokens": 128,
+        "diverge_at": 3,
+        "gap_at_divergence": 0.0,
+        "max_margin": 0.25,
+        "ok": true,
+        "error": ""
+      },
+      "spec_alone": {
+        "tokens": 128,
+        "diverge_at": 0,
+        "gap_at_divergence": 0.125,
+        "max_margin": 0.25,
+        "ok": true,
+        "error": ""
+      },
+      "spec_together": {
+        "tokens": 128,
+        "diverge_at": 25,
+        "gap_at_divergence": 0.125,
+        "max_margin": 0.25,
+        "ok": true,
+        "error": ""
+      }
+    },
+    "long_en": {
+      "prompt_tokens": 563,
+      "reference_tokens": 128,
+      "reference_equals_hf": true,
+      "engine_alone": {
+        "tokens": 128,
+        "diverge_at": 16,
+        "gap_at_divergence": 0.125,
+        "max_margin": 0.25,
+        "ok": true,
+        "error": ""
+      },
+      "engine_together": {
+        "tokens": 128,
+        "diverge_at": 16,
+        "gap_at_divergence": 0.125,
+        "max_margin": 0.125,
+        "ok": true,
+        "error": ""
+      },
+      "spec_alone": {
+        "tokens": 128,
+        "diverge_at": 48,
+        "gap_at_divergence": 0.0,
+        "max_margin": 0.0,
+        "ok": true,
+        "error": ""
+      },
+      "spec_together": {
+        "tokens": 128,
+        "diverge_at": 16,
+        "gap_at_divergence": 0.125,
+        "max_margin": 0.25,
+        "ok": true,
+        "error": ""
+      }
+    },
+    "code": {
+      "prompt_tokens": 13,
+      "reference_tokens": 128,
+      "reference_equals_hf": true,
+      "engine_alone": {
+        "tokens": 128,
+        "diverge_at": 115,
+        "gap_at_divergence": 0.125,
+        "max_margin": 0.125,
+        "ok": true,
+        "error": ""
+      },
+      "engine_together": {
+        "tokens": 128,
+        "diverge_at": null,
+        "gap_at_divergence": null,
+        "max_margin": 0.0,
+        "ok": true,
+        "error": ""
+      },
+      "spec_alone": {
+        "tokens": 128,
+        "diverge_at": null,
+        "gap_at_divergence": null,
+        "max_margin": 0.0,
+        "ok": true,
+        "error": ""
+      },
+      "spec_together": {
+        "tokens": 128,
+        "diverge_at": 90,
+        "gap_at_divergence": 0.25,
+        "max_margin": 0.25,
+        "ok": true,
+        "error": ""
+      }
+    },
+    "zh": {
+      "prompt_tokens": 8,
+      "reference_tokens": 128,
+      "reference_equals_hf": true,
+      "engine_alone": {
+        "tokens": 128,
+        "diverge_at": null,
+        "gap_at_divergence": null,
+        "max_margin": 0.0,
+        "ok": true,
+        "error": ""
+      },
+      "engine_together": {
+        "tokens": 128,
+        "diverge_at": null,
+        "gap_at_divergence": null,
+        "max_margin": 0.0,
+        "ok": true,
+        "error": ""
+      },
+      "spec_alone": {
+        "tokens": 128,
+        "diverge_at": 42,
+        "gap_at_divergence": 0.25,
+        "max_margin": 0.25,
+        "ok": true,
+        "error": ""
+      },
+      "spec_together": {
+        "tokens": 128,
+        "diverge_at": 42,
+        "gap_at_divergence": 0.25,
+        "max_margin": 0.25,
+        "ok": true,
+        "error": ""
+      }
+    },
+    "chat": {
+      "prompt_tokens": 23,
+      "reference_tokens": 90,
+      "reference_equals_hf": true,
+      "engine_alone": {
+        "tokens": 128,
+        "diverge_at": 0,
+        "gap_at_divergence": 0.125,
+        "max_margin": 0.625,
+        "ok": true,
+        "error": ""
+      },
+      "engine_together": {
+        "tokens": 90,
+        "diverge_at": null,
+        "gap_at_divergence": null,
+        "max_margin": 0.0,
+        "ok": true,
+        "error": ""
+      },
+      "spec_alone": {
+        "tokens": 128,
+        "diverge_at": 0,
+        "gap_at_divergence": 0.125,
+        "max_margin": 0.125,
+        "ok": true,
+        "error": ""
+      },
+      "spec_together": {
+        "tokens": 90,
+        "diverge_at": 87,
+        "gap_at_divergence": 0.5,
+        "max_margin": 0.5,
+        "ok": true,
+        "error": ""
+      }
+    },
+    "long_gen": {
+      "prompt_tokens": 17,
+      "reference_tokens": 512,
+      "reference_equals_hf": true,
+      "engine_alone": {
+        "tokens": 512,
+        "diverge_at": 44,
+        "gap_at_divergence": 0.25,
+        "max_margin": 0.375,
+        "ok": true,
+        "error": ""
+      },
+      "engine_together": {
+        "tokens": 512,
+        "diverge_at": 59,
+        "gap_at_divergence": 0.125,
+        "max_margin": 0.25,
+        "ok": true,
+        "error": ""
+      },
+      "spec_alone": {
+        "tokens": 512,
+        "diverge_at": 144,
+        "gap_at_divergence": 0.0,
+        "max_margin": 0.125,
+        "ok": true,
+        "error": ""
+      },
+      "spec_together": {
+        "tokens": 512,
+        "diverge_at": 87,
+        "gap_at_divergence": 0.125,
+        "max_margin": 0.125,
+        "ok": true,
+        "error": ""
+      }
+    }
+  },
+  "prefill_logits": {
+    "prompt": "long_en",
+    "positions": 563,
+    "bitwise_equal": true,
+    "max_abs_diff": 0.0
+  },
+  "spec": {
+    "draft": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "gamma": 4,
+    "acceptance": 0.2538
+  },
+  "divergence_rate": "19/24",
+  "ok": true,
+  "failures": []
+}
