@@ -64,7 +64,9 @@ def byte_pieces(tokenizer, ids: Sequence[int]) -> list[bytes]:
     """The bytes each id decodes to (byte-level BPE; added tokens decode to their content).
 
     ``b"".join(byte_pieces(tok, ids)).decode()`` equals ``tok.decode(ids)`` whenever the
-    ids form whole UTF-8 characters; a single piece can be part of a character.
+    ids form whole UTF-8 characters; a single piece can be part of a character. An id the
+    tokenizer has no piece for (the model's embedding rows beyond the vocabulary, which a
+    sampled call can produce and which decode to nothing) is an empty piece.
     """
     added = {i: str(t) for i, t in tokenizer.added_tokens_decoder.items()}
     dec = _byte_decoder()
@@ -72,6 +74,9 @@ def byte_pieces(tokenizer, ids: Sequence[int]) -> list[bytes]:
     for i, tok in zip(ids, tokenizer.convert_ids_to_tokens(list(ids))):
         if i in added:
             out.append(added[i].encode("utf-8"))
+            continue
+        if tok is None:
+            out.append(b"")
             continue
         try:
             out.append(bytes(dec[ch] for ch in tok))

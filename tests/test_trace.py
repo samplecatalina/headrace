@@ -243,9 +243,10 @@ def test_byte_pieces_maps_byte_level_bpe():
         table = {1: "Ġthe", 2: "Ċ", 3: "a", 100: "<think>", 4: "一"}
 
         def convert_ids_to_tokens(self, ids):
-            return [self.table[i] for i in ids]
+            return [self.table.get(i) for i in ids]  # None past the vocabulary, as transformers does
 
     assert tl.byte_pieces(FakeTok(), [1, 2, 3, 100]) == [b" the", b"\n", b"a", b"<think>"]
+    assert tl.byte_pieces(FakeTok(), [1, 151700, 3]) == [b" the", b"", b"a"]
     with pytest.raises(ValueError, match="byte-level"):
         tl.byte_pieces(FakeTok(), [4])
 
