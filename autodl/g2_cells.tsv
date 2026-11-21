@@ -2,12 +2,13 @@
 # name (results/<device>/<name>.csv, .calls.csv, .spec.csv and a sidecar per run), then the
 # arguments of bench/offline.py. ${VAR} is expanded from the environment g2.sh sets up.
 #
-# Prefix reuse and pressure (agent trace, 40 trajectories, cache on, 3 rounds):
+# Prefix reuse and pressure (agent trace, 40 trajectories, cache on, 3 rounds). a5 replays every
+# trajectory: with 40, at most 40 would be in flight and 64 agents could not reach a1's pressure.
 a1	m8_5_a1	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens 40000 --gap-scale 1 --rounds 3
 a2	m8_5_a2	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens 80000 --gap-scale 1 --rounds 3
 a3	m8_5_a3	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 3
 a4	m8_5_a4	--workload trace --trace ${TRACE} --trajectories 40 --agents 4 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 3
-a5	m8_5_a5	--workload trace --trace ${TRACE} --trajectories 40 --agents 64 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 3
+a5	m8_5_a5	--workload trace --trace ${TRACE} --agents 64 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 3
 a6	m8_5_a6	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens 80000 --gap-scale 0 --rounds 3
 a7	m8_5_a7	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens 80000 --gap-scale 4 --rounds 3
 a8	m8_5_a8	--workload trace --trace ${TRACE} --trajectories 40 --agents 20 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 3

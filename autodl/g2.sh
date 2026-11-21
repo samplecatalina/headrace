@@ -6,7 +6,9 @@
 #
 # Environment: MODEL (DR-Tulu-8B), DRAFT (0.6B), TRACE (the recorded agent trace),
 # CHAT_TRACE, CHAT_AGENTS and CHAT_TRAJ (the chat control: conversations in flight and in
-# total, chosen so that its pressure and prompt tokens match the agent cells), P_FULL
+# total, chosen so that its pressure and prompt tokens match the agent cells: for the recorded trace,
+# 422 chat conversations carry the prompt tokens of the 40 measured agent trajectories and 119 in flight
+# give the pressure of 16 agents), P_FULL
 # (160000), RESULTS (results/h800), GPU (H800), ATTN_WS_MB (512: FlashInfer's scratch buffer in
 # MiB, passed to every cell; an 8B model overflows the 128 MiB default in the speculative cells).
 # Scaling for a rehearsal on a smaller GPU: POOL_SCALE multiplies every pool, POOL_CAP caps
@@ -23,7 +25,7 @@ REPO=${REPO:-$(cd "$HERE/.." && pwd)}
 cd "$REPO"
 export MODEL=${MODEL:-DR-Tulu-8B} DRAFT=${DRAFT:-0.6B} GPU=${GPU:-H800} P_FULL=${P_FULL:-160000} ATTN_WS_MB=${ATTN_WS_MB:-512}
 export TRACE=${TRACE:-$DATA/traces/recorded.trace.jsonl} CHAT_TRACE=${CHAT_TRACE:-$DATA/traces/chat.trace.jsonl}
-export CHAT_AGENTS=${CHAT_AGENTS:-128} CHAT_TRAJ=${CHAT_TRAJ:-464}
+export CHAT_AGENTS=${CHAT_AGENTS:-119} CHAT_TRAJ=${CHAT_TRAJ:-422}
 RESULTS=${RESULTS:-results/h800} LOGS=${LOGS:-$DATA/logs} CELLS=${CELLS:-$HERE/g2_cells.tsv}
 POOL_SCALE=${POOL_SCALE:-1} POOL_CAP=${POOL_CAP:-} TRAJ=${TRAJ:-} ROUNDS=${ROUNDS:-} MAX_CONTEXT=${MAX_CONTEXT:-} WARMUP_MIN_S=${WARMUP_MIN_S:-}
 WARMUP_MAX_S=${WARMUP_MAX_S:-300}
