@@ -1,0 +1,527 @@
+{
+  "run_id": "20261119T080518",
+  "config": {
+    "max_running": 64,
+    "max_prefill_tokens": 8192,
+    "attention": "paged",
+    "kv_pool_tokens": 160000,
+    "seed": 0,
+    "disable_radix": false,
+    "chunked_prefill_size": null,
+    "schedule_policy": "fcfs",
+    "disable_overlap": false,
+    "disable_cuda_graph": false,
+    "cuda_graph_max_bs": null,
+    "attn_workspace_mb": 512,
+    "block_backend": null,
+    "fused_ops": false,
+    "spec_draft": null,
+    "spec_gamma": 4,
+    "model": "DR-Tulu-8B",
+    "workload": "trace",
+    "trace": "/root/autodl-tmp/traces/recorded.trace.jsonl",
+    "agents": 16,
+    "gap_scale": 1.0,
+    "trajectories": 40,
+    "warmup_trajectories": null,
+    "max_context": null,
+    "groups": 8,
+    "per_group": 8,
+    "prefix_len": 1024,
+    "suffix_len": 64,
+    "output_len": 64,
+    "num_long": 8,
+    "long_len": 3072,
+    "long_output_len": 16,
+    "short_len": 256,
+    "long_fraction": 0.25,
+    "short_output_len": 32,
+    "arrival_rate": 0.0,
+    "workload_seed": 0,
+    "ablate": "radix",
+    "rounds": 3,
+    "arms": null,
+    "warmup_min_s": 10.0,
+    "warmup_max_s": 300.0,
+    "out": "m8_5_b2",
+    "allow_dirty": false,
+    "results_dir": "results/h800",
+    "engine": {
+      "max_running": 64,
+      "max_prefill_tokens": 8192,
+      "attention": "paged",
+      "kv_pool_tokens": 160000,
+      "seed": 0,
+      "radix": true,
+      "chunked_prefill_size": null,
+      "cuda_graph": true,
+      "overlap": true,
+      "schedule_policy": "fcfs",
+      "cuda_graph_max_bs": null,
+      "block_backend": null,
+      "attn_workspace_mb": 512,
+      "fused_ops": false
+    },
+    "kv_profile": {
+      "profile_tokens": 8192,
+      "peak_activation_bytes": 843255808,
+      "free_bytes": 67151003648,
+      "total_bytes": 85019590656,
+      "block_bytes": 2359296,
+      "max_blocks": 25294,
+      "num_blocks": 10000,
+      "graph_buckets": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64
+      ],
+      "graph_bytes": 106010112,
+      "graph_capture_s": 0.59
+    },
+    "trace_sha256": "668982f970a56697e24616df3ec49fb979a790fbe2d64bd97ba270859d232e79",
+    "trace_meta": {
+      "agent": {
+        "commit": "9d7b0371c085e9311ddec483ed39768c0bd9fe99",
+        "config": "dr-agent-lib workflows/auto_search_sft.yaml (AutoReasonSearchWorkflow, generate_dataset_batch batch 20, max_concurrent_tasks 20); use_browse_agent=true (Qwen/Qwen3-8B on vLLM 0.10.2), search_agent_max_tool_calls=10, browse_tool_name=jina, search_tool_name=s2; two local patches (Semantic Scholar rate limit, MCP port 8765); fresh MCP cache; 100 questions (34 OpenScholar, 33 SearchArena, 33 BrowseComp)"
+      },
+      "calls": 537,
+      "created_utc": "2026-11-18T22:47:43Z",
+      "generator": {
+        "args": {
+          "agent_commit": "9d7b0371c085e9311ddec483ed39768c0bd9fe99",
+          "agent_config": "dr-agent-lib workflows/auto_search_sft.yaml (AutoReasonSearchWorkflow, generate_dataset_batch batch 20, max_concurrent_tasks 20); use_browse_agent=true (Qwen/Qwen3-8B on vLLM 0.10.2), search_agent_max_tool_calls=10, browse_tool_name=jina, search_tool_name=s2; two local patches (Semantic Scholar rate limit, MCP port 8765); fresh MCP cache; 100 questions (34 OpenScholar, 33 SearchArena, 33 BrowseComp)",
+          "log": "/root/autodl-tmp/m8/requests_20261119T061216.jsonl",
+          "model": "DR-Tulu-8B",
+          "out": "/root/autodl-tmp/traces/recorded.trace.jsonl",
+          "route": "/v1/completions",
+          "server_info": "/root/autodl-tmp/m8/requests_20261119T061216.server_info.json"
+        },
+        "git_commit": "d32cbd0950584ed9e304c6748e54ed2dbf462f47",
+        "script": "bench/trace_from_log.py"
+      },
+      "host": "autodl-container-ebc6489f38-3778c6df",
+      "ids": "exact",
+      "jsonl": "recorded.trace.jsonl",
+      "jsonl_sha256": "668982f970a56697e24616df3ec49fb979a790fbe2d64bd97ba270859d232e79",
+      "kinds": {
+        "answer_fallback": 22,
+        "continue": 515
+      },
+      "request_log": {
+        "path": "/root/autodl-tmp/m8/requests_20261119T061216.jsonl",
+        "records": 537,
+        "sha256": "645526bae5bbf78bb6c29df69698546ff54ae9058a37e56139c7000f3c373832"
+      },
+      "schema_version": 1,
+      "server_info": {
+        "context_len": 40960,
+        "engine": {
+          "attention": "paged",
+          "block_backend": "python",
+          "block_size": 16,
+          "chunked_prefill_size": 2048,
+          "cuda_graph": true,
+          "cuda_graph_buckets": [
+            1,
+            2,
+            4,
+            8,
+            16,
+            32,
+            64
+          ],
+          "cuda_graph_bytes": 106010112,
+          "cuda_graph_capture_s": 0.56,
+          "dtype": "bfloat16",
+          "fused_ops": false,
+          "kv_pool_blocks": 10000,
+          "kv_pool_tokens": 160000,
+          "max_prefill_tokens": 8192,
+          "max_running": 64,
+          "overlap": true,
+          "radix": true,
+          "schedule_policy": "fcfs"
+        },
+        "model": {
+          "path": "/root/autodl-tmp/cache/huggingface/hub/models--rl-research--DR-Tulu-8B/snapshots/80181f15805fe8532efe24ec233717678fd66588",
+          "repo_id": "rl-research/DR-Tulu-8B",
+          "revision": "80181f15805fe8532efe24ec233717678fd66588"
+        },
+        "request_log": "/root/autodl-tmp/m8/requests_20261119T061216.jsonl",
+        "runtime": {
+          "cuda": "12.8",
+          "flashinfer": "0.6.7.post3",
+          "git_commit": "d32cbd0950584ed9e304c6748e54ed2dbf462f47",
+          "git_dirty": false,
+          "gpu": "NVIDIA H800 PCIe",
+          "gpu_memory_bytes": 85019590656,
+          "torch": "2.9.1+cu128"
+        },
+        "sampling_defaults": {
+          "source": "model",
+          "values": {
+            "temperature": 0.6,
+            "top_k": 20,
+            "top_p": 0.95
+          }
+        },
+        "served_model_name": "rl-research/DR-Tulu-8B",
+        "server": "miniserve"
+      },
+      "skipped": {
+        "other_route": 0
+      },
+      "source": "rl-research/DR-Tulu-8B@80181f1/miniserve",
+      "tokenizer": {
+        "repo_id": "rl-research/DR-Tulu-8B",
+        "revision": "80181f15805fe8532efe24ec233717678fd66588"
+      },
+      "trajectories": 102
+    },
+    "trajectories_measured": [
+      "rec-0028",
+      "rec-0075",
+      "rec-0091",
+      "rec-0032",
+      "rec-0101",
+      "rec-0000",
+      "rec-0088",
+      "rec-0071",
+      "rec-0085",
+      "rec-0043",
+      "rec-0050",
+      "rec-0087",
+      "rec-0007",
+      "rec-0017",
+      "rec-0084",
+      "rec-0059",
+      "rec-0046",
+      "rec-0018",
+      "rec-0005",
+      "rec-0012",
+      "rec-0099",
+      "rec-0090",
+      "rec-0062",
+      "rec-0073",
+      "rec-0024",
+      "rec-0079",
+      "rec-0051",
+      "rec-0060",
+      "rec-0014",
+      "rec-0026",
+      "rec-0045",
+      "rec-0031",
+      "rec-0015",
+      "rec-0065",
+      "rec-0010",
+      "rec-0037",
+      "rec-0006",
+      "rec-0048",
+      "rec-0081",
+      "rec-0027"
+    ],
+    "trajectories_warmup": [
+      "rec-0096",
+      "rec-0004",
+      "rec-0019",
+      "rec-0063",
+      "rec-0074",
+      "rec-0100",
+      "rec-0042",
+      "rec-0072",
+      "rec-0057",
+      "rec-0080",
+      "rec-0066",
+      "rec-0011",
+      "rec-0029",
+      "rec-0094",
+      "rec-0049",
+      "rec-0039"
+    ]
+  },
+  "environment": {
+    "git_commit": "89c6eea2fe3d93c023c23b3ae2d6ce6047eee2bc",
+    "git_dirty": false,
+    "python": "3.12.12",
+    "torch": "2.9.1+cu128",
+    "cuda": "12.8",
+    "flashinfer": "0.6.7.post3",
+    "driver": "595.71.05",
+    "cpu": "Intel(R) Xeon(R) Platinum 8458P",
+    "uv_lock_sha256": "21b2d9e45ec4bd1a298d660d4fe2155fe2241ed10ea4e5ea16792d66ac4c43c4",
+    "cxx": "g++ (Ubuntu 11.4.0-1ubuntu1~22.04) 11.4.0",
+    "nvcc": "Build cuda_12.8.r12.8/compiler.35583870_0",
+    "image_id": "miniserve-h800-67b0dd8"
+  },
+  "preflight": {
+    "idle_gpu": {
+      "t": 5928531.805216012,
+      "name": "NVIDIA H800 PCIe",
+      "sm_mhz": 345,
+      "mem_mhz": 1593,
+      "temp_c": 49,
+      "power_w": 55.37,
+      "power_limit_w": 350.0,
+      "reasons": "0x0000000000000001",
+      "util": 0,
+      "mem_used_mib": 0
+    },
+    "idle_power_limit_w": [
+      350.0,
+      350.0,
+      350.0,
+      350.0,
+      350.0,
+      350.0
+    ],
+    "power_max_limit_w": 350.0,
+    "host": null
+  },
+  "warmup": {
+    "seconds": 279.0,
+    "runs": 1,
+    "settled_by": "window",
+    "gpu": {
+      "num_samples": 488,
+      "sm_mhz": {
+        "min": 1425,
+        "max": 1755,
+        "mean": 1746.24
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 52,
+        "max": 81,
+        "mean": 72.33
+      },
+      "power_w": {
+        "min": 92.41,
+        "max": 328.02,
+        "mean": 263.12
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ]
+    }
+  },
+  "gpu_during_runs": [
+    {
+      "run": 0,
+      "arm": "radix_on",
+      "num_samples": 1401,
+      "sm_mhz": {
+        "min": 1395,
+        "max": 1755,
+        "mean": 1749.37
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 66,
+        "max": 81,
+        "mean": 73.01
+      },
+      "power_w": {
+        "min": 104.94,
+        "max": 309.59,
+        "mean": 262.44
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ]
+    },
+    {
+      "run": 1,
+      "arm": "radix_off",
+      "num_samples": 1473,
+      "sm_mhz": {
+        "min": 1275,
+        "max": 1755,
+        "mean": 1730.45
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 66,
+        "max": 85,
+        "mean": 74.93
+      },
+      "power_w": {
+        "min": 105.63,
+        "max": 346.42,
+        "mean": 270.35
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ]
+    },
+    {
+      "run": 2,
+      "arm": "radix_off",
+      "num_samples": 1476,
+      "sm_mhz": {
+        "min": 1320,
+        "max": 1755,
+        "mean": 1732.03
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 67,
+        "max": 85,
+        "mean": 74.67
+      },
+      "power_w": {
+        "min": 108.28,
+        "max": 347.92,
+        "mean": 269.89
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ]
+    },
+    {
+      "run": 3,
+      "arm": "radix_on",
+      "num_samples": 1409,
+      "sm_mhz": {
+        "min": 1410,
+        "max": 1755,
+        "mean": 1749.87
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 66,
+        "max": 78,
+        "mean": 72.13
+      },
+      "power_w": {
+        "min": 105.06,
+        "max": 304.81,
+        "mean": 261.22
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ]
+    },
+    {
+      "run": 4,
+      "arm": "radix_on",
+      "num_samples": 1403,
+      "sm_mhz": {
+        "min": 1425,
+        "max": 1755,
+        "mean": 1749.69
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 67,
+        "max": 81,
+        "mean": 73.67
+      },
+      "power_w": {
+        "min": 108.32,
+        "max": 301.67,
+        "mean": 263.81
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ]
+    },
+    {
+      "run": 5,
+      "arm": "radix_off",
+      "num_samples": 1476,
+      "sm_mhz": {
+        "min": 1305,
+        "max": 1755,
+        "mean": 1731.02
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 68,
+        "max": 86,
+        "mean": 76.02
+      },
+      "power_w": {
+        "min": 107.2,
+        "max": 346.75,
+        "mean": 271.87
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ]
+    }
+  ]
+}
