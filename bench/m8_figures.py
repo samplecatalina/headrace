@@ -20,13 +20,13 @@ import argparse
 import csv
 import math
 import os
-import random
 import statistics
 from collections import defaultdict
 
 from matplotlib.ticker import FuncFormatter, LogLocator, MaxNLocator, NullFormatter
 
 from bench.charts import INK, INK_2, MARKERS, SERIES, SURFACE, figure, plt, style
+from bench.m8_readout import bootstrap
 
 ALPHA_LABELS = ("think", "tool_call", "answer", "cite", "copied", "other")
 
@@ -185,22 +185,6 @@ def ttft(files: list[str], out: str) -> str:
 
 
 # --------------------------------------------------------------------------- figure 3
-
-
-def bootstrap(per_traj: dict[str, tuple[int, int]], n: int = 1000, seed: int = 0) -> tuple[float, float]:
-    """95% interval of accepted / proposed, resampling trajectories."""
-    keys = list(per_traj)
-    rng = random.Random(seed)
-    vals = []
-    for _ in range(n):
-        p = a = 0
-        for k in (rng.choice(keys) for _ in keys):
-            p += per_traj[k][0]
-            a += per_traj[k][1]
-        if p:
-            vals.append(a / p)
-    vals.sort()
-    return vals[int(0.025 * len(vals))], vals[int(0.975 * len(vals)) - 1]
 
 
 def labels(spec: list[str], self_bound: str | None, mtbench: str | None, out: str) -> str:

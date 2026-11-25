@@ -8,10 +8,18 @@ range over the runs of a cell (and arm).
     python -m bench.m8_readout cells results/h800/m8_5_*.csv
     python -m bench.m8_readout tau results/h800/m8_5_a2.csv results/h800/m8_5_a6.csv ... [--edges 0.01,0.03,...]
     python -m bench.m8_readout recorded --trace TRACE.jsonl --log REQUESTS.jsonl [--measured NAME.calls.csv]
+    python -m bench.m8_readout spec results/h800/m8_6_s12.csv results/h800/m8_6_s3.csv results/h800/m8_6_s4.csv
 
 Calls are counted from 0: call k = 0 opens a trajectory and has nothing to reuse, so the
 reuse statistics (survival, served, gap turnover) are over k >= 1. Everything is printed
 as JSON with the input files, so every number points at its rows.
+
+``spec`` reads speculative runs (``NAME.csv`` and, when present, ``NAME.spec.csv``: proposals and
+acceptances per trajectory and label): acceptance per label with a 95% interval over
+trajectories, each label's share of the output, and the per-position acceptance ``p`` that
+reproduces the measured acceptance when every draft position is accepted with probability
+``p`` given the previous one was (a round of gamma proposals accepts ``p + ... + p^gamma``
+in expectation, so accepted / proposed falls with gamma even when ``p`` does not).
 
 ``recorded`` reads the request log of the recording (one line per request, with the
 cache hit at the first output token) and the trace built from it, and computes the
@@ -24,6 +32,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import random
 import statistics
 import sys
 from collections import defaultdict
@@ -208,6 +217,106 @@ def recorded(trace: str, log: str, measured: str | None, block_size: int) -> dic
     return out
 
 
+def bootstrap(per_traj: dict[str, tuple[int, int]], n: int = 1000, seed: int = 0) -> tuple[float, float]:
+    """95% interval of accepted / proposed, resampling trajectories."""
+    keys = list(per_traj)
+    rng = random.Random(seed)
+    vals = []
+    for _ in range(n):
+        p = a = 0
+        for k in (rng.choice(keys) for _ in keys):
+            p += per_traj[k][0]
+            a += per_traj[k][1]
+        if p:
+            vals.append(a / p)
+    vals.sort()
+    return vals[int(0.025 * len(vals))], vals[int(0.975 * len(vals)) - 1]
+
+
+def chain_alpha(p: float, gamma: int) -> float:
+    """Accepted / proposed when each draft position is accepted with probability p given the
+    previous one was."""
+    return sum(p**j for j in range(1, gamma + 1)) / gamma
+
+
+def per_position(alpha: float, gamma: int) -> float:
+    """The p with chain_alpha(p, gamma) == alpha (bisection; chain_alpha rises with p)."""
+    lo, hi = 0.0, 1.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if chain_alpha(mid, gamma) < alpha else (lo, mid)
+    return (lo + hi) / 2
+
+
+def spec(paths: list[str]) -> dict:
+    out = {}
+    for path in paths:
+        agg = {}
+        with open(path, newline="") as f:
+            for r in csv.DictReader(f):
+                agg[(r["run_id"], r["run"])] = r
+        per: dict[tuple[str, str], list[dict]] = defaultdict(list)
+        spec_path = path[: -len(".csv")] + ".spec.csv"
+        try:
+            with open(spec_path, newline="") as f:
+                for r in csv.DictReader(f):
+                    per[(r["run_id"], r["run"])].append(r)
+        except FileNotFoundError:
+            spec_path = None
+        for key, a in agg.items():
+            gamma = int(a["spec_gamma"])
+            alpha = float(a["spec_alpha"])
+            p = per_position(alpha, gamma)
+            row = dict(
+                arm=a["arm"],
+                workload=a["workload"],
+                gamma=gamma,
+                draft=a["draft_model"],
+                requests=int(a["requests"]),
+                output_tokens=int(a["output_tokens"]),
+                alpha=alpha,
+                tokens_per_round=float(a["spec_tokens_per_round"]),
+                p_per_position=round(p, 4),
+                tokens_per_round_from_p=round(1 + gamma * chain_alpha(p, gamma), 4),
+            )
+            rows = per.get(key, [])
+            if rows:
+                by_label: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0]))
+                tokens: dict[str, int] = defaultdict(int)
+                for r in rows:
+                    c = by_label[r["label"]][r["trajectory"]]
+                    c[0] += int(r["proposed"])
+                    c[1] += int(r["accepted"])
+                    tokens[r["label"]] += int(r["tokens"])
+                total = sum(tokens.values())
+                inside = total - tokens.get("past_end", 0)
+                labels = {}
+                for lab in sorted(set(tokens) | set(by_label)):
+                    pr = sum(v[0] for v in by_label[lab].values())
+                    ac = sum(v[1] for v in by_label[lab].values())
+                    lab_alpha = ac / pr if pr else None
+                    labels[lab] = dict(
+                        proposed=pr,
+                        accepted=ac,
+                        alpha=round(lab_alpha, 4) if lab_alpha is not None else None,
+                        alpha_ci95=[round(x, 4) for x in bootstrap({k: tuple(v) for k, v in by_label[lab].items()})] if pr else None,
+                        p_per_position=round(per_position(lab_alpha, gamma), 4) if lab_alpha else None,
+                        tokens=tokens.get(lab, 0),
+                        share_of_output=round(tokens.get(lab, 0) / total, 4),
+                        share_inside_answer_or_call=None if lab == "past_end" else round(tokens.get(lab, 0) / inside, 4),
+                    )
+                pr = sum(v["proposed"] for k, v in labels.items() if k != "past_end")
+                ac = sum(v["accepted"] for k, v in labels.items() if k != "past_end")
+                row.update(
+                    trajectories=len({r["trajectory"] for r in rows}),
+                    alpha_without_past_end=round(ac / pr, 4) if pr else None,
+                    labels=labels,
+                )
+            out[f"{path}:{a['run']}:{a['arm']}"] = row
+        out.setdefault("_files", []).append(dict(aggregate=path, per_label=spec_path))
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -222,11 +331,15 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--log", required=True)
     r.add_argument("--measured", default=None, help="a replay's NAME.calls.csv: also report its trajectories alone")
     r.add_argument("--block-size", type=int, default=16)
+    sp = sub.add_parser("spec", help="acceptance by label of speculative runs")
+    sp.add_argument("files", nargs="+")
     a = ap.parse_args(argv)
     if a.cmd == "cells":
         out = cells(a.files)
     elif a.cmd == "tau":
         out = tau_bins(a.files, tuple(float(x) for x in a.edges.split(",")), a.arm)
+    elif a.cmd == "spec":
+        out = spec(a.files)
     else:
         out = recorded(a.trace, a.log, a.measured, a.block_size)
     json.dump(out, sys.stdout, indent=1)
