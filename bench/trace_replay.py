@@ -34,6 +34,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
+import torch
+
+from bench.profile_hooks import step_label
 from bench.trace import LABELS, Trajectory, common_prefix_len
 from miniserve.engine.request import SamplingParams
 
@@ -125,10 +128,15 @@ class TraceRun:
     evicted_blocks: int
 
 
-def run_trace(eng, tw: TraceWorkload, res, account: Callable, tokenizer=None) -> TraceRun:
+def run_trace(eng, tw: TraceWorkload, res, account: Callable, tokenizer=None, window=None,
+              nvtx_detail: bool = False) -> TraceRun:
     """Replay ``tw`` on ``eng``; fills ``res`` (offline.py's RunResult: per-call TTFT and
     end-to-end time, ITL, step counters through ``account(res, batch, t_step)``) and
-    returns the per-call records. ``tokenizer`` is needed on the speculative path only."""
+    returns the per-call records. ``tokenizer`` is needed on the speculative path only.
+
+    Each step is an NVTX range ``step`` followed by a mark with its phase and batch size
+    (``bench.profile_hooks.step_label``). With ``window`` (``bench.profile_hooks.Window``) the
+    replay stops when the window closes: calls still in flight are left out of the records."""
     sched = eng.scheduler
     alloc = eng.runner.allocator
     bs, pool_tokens = alloc.block_size, alloc.num_blocks * alloc.block_size
@@ -154,23 +162,31 @@ def run_trace(eng, tw: TraceWorkload, res, account: Callable, tokenizer=None) ->
     prev_out: dict[int, list[int]] = {}  # trajectory -> the engine's output of its last finished call
     records: list[dict] = []
     finished: list[_InFlight] = []
+    nvtx = torch.cuda.nvtx
     t0 = time.perf_counter()
     try:
         while heap or eng.has_unfinished:
             now = time.perf_counter() - t0
+            if window is not None and window.tick(now):
+                break
             while heap and heap[0][0] <= now:
                 t_sched, _, ti, k, gap, work0 = heapq.heappop(heap)
                 call = trajs[ti].calls[k]
                 req = eng.add_request(call.prompt_ids, SamplingParams(len(call.output_ids)))
                 flight[req.rid] = _InFlight(ti, k, req, t_sched, gap, None if work0 is None else cum - work0)
             if not eng.has_unfinished:
-                time.sleep(max(0.0, heap[0][0] - (time.perf_counter() - t0)))
+                wake = heap[0][0] if window is None else min(heap[0][0], window.next_edge)
+                time.sleep(max(0.0, wake - (time.perf_counter() - t0)))
                 continue
             n_adm = len(sched.admissions)
             t_before = time.perf_counter() - t0
+            nvtx.range_push("step")
             t_step = time.perf_counter()
             batch = eng.step()
             t_step = time.perf_counter() - t_step
+            nvtx.range_pop()
+            if batch is not None:
+                nvtx.mark(step_label(batch, sched, nvtx_detail))
             t = time.perf_counter() - t0
             for rid, _, cached, npre, _ in sched.admissions[n_adm:]:
                 st = flight[rid]
@@ -214,6 +230,8 @@ def run_trace(eng, tw: TraceWorkload, res, account: Callable, tokenizer=None) ->
         sched.admissions = None
         if rounds is not None:
             eng.round_hook = None
+        if window is not None:
+            window.finish()
 
     for st in sorted(finished, key=lambda s: s.times[-1]):
         records.append(_call_record(st, trajs, prev_out, bs, pool_tokens))
@@ -223,7 +241,7 @@ def run_trace(eng, tw: TraceWorkload, res, account: Callable, tokenizer=None) ->
         res.e2e.append(st.times[-1] - st.t_submit)
         res.itl += [b - a for a, b in zip(st.times, st.times[1:])]
     res.output_tokens = sum(len(st.times) for st in finished)
-    res.span_s = max(st.times[-1] for st in finished)
+    res.span_s = max((st.times[-1] for st in finished), default=0.0)
     res.wall_s = time.perf_counter() - t0
     spec = _label_acceptance(finished, trajs, rounds, tokenizer) if rounds is not None else []
     ev1 = (tree.num_evictions, tree.num_evicted_blocks) if tree is not None else (0, 0)

@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 import torch
 
 from bench import sidecar
+from bench.profile_hooks import Window, instrument, parse_window, step_label
 from bench import trace_replay as tr_replay
 from miniserve.engine.cli import add_engine_args, add_spec_args, engine_kwargs
 from miniserve.engine.engine import Engine
@@ -230,22 +231,29 @@ def account_step(res: RunResult, batch, t_step: float) -> None:
         res.decode_step_s.append(t_step)
 
 
-def run(eng: Engine, w: Workload) -> RunResult:
+def run(eng: Engine, w: Workload, window=None, nvtx_detail: bool = False) -> RunResult:
+    """One run of ``w``. With ``window`` (``bench.profile_hooks.Window``) the run stops when the
+    window closes; requests without a token by then are left out of the latencies."""
     n = len(w.prompts)
     token_times: list[list[float]] = [[] for _ in range(n)]
     req_index: dict[int, int] = {}
     res = RunResult(0.0)
     t0 = time.perf_counter()
     i = 0
+    truncated = False  # stopped by the window's end, not by the workload's
     while i < n or eng.has_unfinished:
         now = time.perf_counter() - t0
+        if window is not None and window.tick(now):
+            truncated = True
+            break
         while i < n and w.arrivals[i] <= now:
             # no stop tokens: exactly the requested number of tokens each
             params = SamplingParams(w.output_lens[i], stop_token_ids=w.stop_ids)
             req_index[eng.add_request(w.prompts[i], params).rid] = i
             i += 1
         if not eng.has_unfinished:
-            time.sleep(max(0.0, w.arrivals[i] - (time.perf_counter() - t0)))
+            wake = w.arrivals[i] if window is None else min(w.arrivals[i], window.next_edge)
+            time.sleep(max(0.0, wake - (time.perf_counter() - t0)))
             continue
         torch.cuda.nvtx.range_push("step")
         t_step = time.perf_counter()
@@ -253,7 +261,7 @@ def run(eng: Engine, w: Workload) -> RunResult:
         t_step = time.perf_counter() - t_step
         torch.cuda.nvtx.range_pop()
         if batch is not None:
-            torch.cuda.nvtx.mark(f"{batch.phase.value} {len(batch.requests)}")
+            torch.cuda.nvtx.mark(step_label(batch, eng.scheduler, nvtx_detail))
         t = time.perf_counter() - t0
         if batch is None:
             continue
@@ -266,8 +274,13 @@ def run(eng: Engine, w: Workload) -> RunResult:
             # share its timestamp and the gaps between them are zero.
             while k > len(times):
                 times.append(t)
+    if window is not None:
+        window.finish()
     for k, times in enumerate(token_times):
-        if w.stop_ids:
+        if truncated:  # cut off by the window: any number of tokens up to the requested one
+            if not times:
+                continue
+        elif w.stop_ids:
             assert 1 <= len(times) <= w.output_lens[k], f"request {k}: {len(times)} tokens"
         else:
             assert len(times) == w.output_lens[k], f"request {k}: {len(times)} tokens"
@@ -277,7 +290,7 @@ def run(eng: Engine, w: Workload) -> RunResult:
         (res.e2e_long if w.long[k] else res.e2e_short).append(res.e2e[-1])
         res.itl += [b - a for a, b in zip(times, times[1:])]
     res.output_tokens = sum(len(times) for times in token_times)
-    res.span_s = max(t[-1] for t in token_times) - min(w.arrivals)
+    res.span_s = max((t[-1] for t in token_times if t), default=0.0) - min(w.arrivals)
     res.wall_s = time.perf_counter() - t0
     return res
 
@@ -438,9 +451,21 @@ def main() -> int:
     g.add_argument("--out", required=True, help="results name: results/<device>/<out>.csv and a sidecar per run id")
     g.add_argument("--allow-dirty", action="store_true", help="development only: results from uncommitted code")
     g.add_argument("--results-dir", default=None, help="default: the device profile's (bench/sidecar.py)")
+    g = ap.add_argument_group("profiling (bench/profile_hooks.py)")
+    g.add_argument("--profile-window", default=None, metavar="A:B",
+                   help="an NVTX range 'window' from A to B seconds into the measured run, which then ends there "
+                        "(one run of one arm; its rows document the profile and are not measurements)")
+    g.add_argument("--nvtx-detail", action="store_true",
+                   help="NVTX ranges schedule / preempt / evict around the engine's methods, waiting count in the step mark")
     args = ap.parse_args()
     if (args.workload == "trace") != (args.trace is not None):
         ap.error("--trace goes with --workload trace, and only with it")
+    window_ab = None
+    if args.profile_window is not None:
+        try:
+            window_ab = parse_window(args.profile_window)
+        except ValueError as e:
+            ap.error(str(e))
 
     pre = sidecar.preflight()  # before loading anything onto the GPU
     args.results_dir = args.results_dir or sidecar.device_profile()[1].results_dir
@@ -474,6 +499,9 @@ def main() -> int:
         if unknown:
             raise SystemExit(f"unknown arms {sorted(unknown)} for --ablate {args.ablate}: {arms}")
         arms = tuple(a for a in arms if a in args.arms)
+    if window_ab is not None and (args.rounds != 1 or len(arms) != 1):
+        raise SystemExit(f"--profile-window ends a run part-way: one round of one arm only (got --rounds {args.rounds}, "
+                         f"arms {list(arms)})")
     run_id = dt.datetime.now().strftime("%Y%m%dT%H%M%S")
     os.makedirs(args.results_dir, exist_ok=True)
 
@@ -498,6 +526,9 @@ def main() -> int:
             w = make_workload(args, seed=args.workload_seed)
         rows, per_run_gpu, call_rows, spec_rows = [], [], [], []
         pool_tokens = eng.runner.allocator.num_blocks * eng.runner.allocator.block_size
+        if args.nvtx_detail:
+            instrument(eng)
+        window = Window(*window_ab) if window_ab is not None else None
         torch.cuda.nvtx.range_push("measure")  # profilers can capture just this range
         for k, arm in enumerate(abba(arms, args.rounds)):
             set_arm(eng, arm)
@@ -509,11 +540,11 @@ def main() -> int:
             torch.cuda.nvtx.range_push(f"run {k} {arm}")
             if args.workload == "trace":
                 r = RunResult(0.0)
-                trun = tr_replay.run_trace(eng, w, r, account_step, tokenizer)
+                trun = tr_replay.run_trace(eng, w, r, account_step, tokenizer, window, args.nvtx_detail)
                 call_rows += [dict(run_id=run_id, run=k, arm=arm, **c) for c in trun.calls]
                 spec_rows += [dict(run_id=run_id, run=k, arm=arm, **c) for c in trun.spec]
             else:
-                r = run(eng, w)
+                r = run(eng, w, window, args.nvtx_detail)
             torch.cuda.nvtx.range_pop()
             gpu_run = gpu.summary(since=t_start, until=gpu.sample_now())
             per_run_gpu.append(dict(run=k, arm=arm, **gpu_run))
@@ -571,6 +602,8 @@ def main() -> int:
                     git_commit=env["git_commit"][:12],
                     fused_ops=eng.fused_ops,
                     **(tr_replay.summarize(w, trun, pool_tokens) if args.workload == "trace" else {}),
+                    # Only on profiled runs, so that the columns of measurement files stay as they are.
+                    **({"profile_window": args.profile_window} if window is not None else {}),
                 )
             )
             print(" ".join(f"{k}={v}" for k, v in rows[-1].items() if k not in ("run_id", "git_commit")), flush=True)

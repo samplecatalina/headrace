@@ -1,0 +1,25 @@
+# Timelines of the G2 cells (g3.sh): one process per cell, each a short capture window.
+# Columns: cell, kind, profiler options (ncu only; '-' otherwise), arguments of bench/offline.py.
+# Outputs: profiling/<device>/m8_8_<cell>.nsys-rep (or .ncu-rep), the rows of the profiled run
+# (m8_8_<cell>_rows.csv and its sidecar) and the reading of the window (m8_8_<cell>.window.json).
+# ${VAR} is expanded from the environment g3.sh sets up; --profile-window A:B is scaled by WINDOW_SCALE.
+#
+# graph: nsys, CUDA graph replays as one interval each (host side, GPU busy and idle, per-step timing).
+# The cells of G2 with --rounds 1, the host ranges of --nvtx-detail and a 60 s window.
+a1	graph	-	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens 40000 --gap-scale 1 --rounds 1 --nvtx-detail --profile-window 180:240
+a3	graph	-	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 1 --nvtx-detail --profile-window 180:240
+a5	graph	-	--workload trace --trace ${TRACE} --agents 64 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 1 --nvtx-detail --profile-window 180:240
+c1	graph	-	--workload trace --trace ${CHAT_TRACE} --trajectories ${CHAT_TRAJ} --agents ${CHAT_AGENTS} --max-running 256 --kv-pool-tokens 40000 --gap-scale 1 --rounds 1 --nvtx-detail --profile-window 120:180
+a4	graph	-	--workload trace --trace ${TRACE} --trajectories 40 --agents 4 --kv-pool-tokens ${P_FULL} --gap-scale 1 --rounds 1 --nvtx-detail --profile-window 180:240
+# node: nsys --cuda-graph-trace=node, every kernel inside a replayed graph; 15 s windows (reports grow with kernels).
+a1n	node	-	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens 40000 --gap-scale 1 --rounds 1 --nvtx-detail --profile-window 180:195
+s12n	node	-	--workload trace --trace ${TRACE} --agents 8 --max-running 8 --gap-scale 0 --spec-draft ${DRAFT} --disable-radix --disable-overlap --ablate spec --arms spec_g4 --rounds 1 --profile-window 120:135
+s3n	node	-	--workload mtbench --groups 10 --per-group 8 --output-len 256 --max-running 8 --spec-draft ${DRAFT} --disable-radix --disable-overlap --ablate spec --arms spec_g4 --rounds 1 --profile-window 20:35
+# ncu: DRAM traffic and time of the large kernels (GEMMs, attention) at the agent cells' decode batch, 4
+# requests of about 7.2k tokens of context; the first launches (prefill, the first decode step) skipped.
+# Skipped when the probe found no counters.
+kdec	ncu	--nvtx-include measure/ --launch-skip 400 --launch-count 400	--workload unique --groups 4 --per-group 1 --prefix-len 7168 --suffix-len 64 --output-len 64 --max-running 4 --kv-pool-tokens 40000 --rounds 1
+kver	ncu	--nvtx-include verify/ --launch-skip 200 --launch-count 300	--workload unique --groups 4 --per-group 1 --prefix-len 7168 --suffix-len 64 --output-len 64 --max-running 4 --kv-pool-tokens 40000 --spec-draft ${DRAFT} --disable-radix --disable-overlap --ablate spec --arms spec_g4 --rounds 1
+# Optional, run only when named: the end of a7's run, where the last trajectories run alone with gaps x4
+# (a run of a7 lasts about 30 min on the H800; the window sits in its last minutes).
+a7tail	graph	-	--workload trace --trace ${TRACE} --trajectories 40 --agents 16 --kv-pool-tokens 80000 --gap-scale 4 --rounds 1 --nvtx-detail --profile-window 1380:1440
