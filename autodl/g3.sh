@@ -11,7 +11,7 @@
 #
 # Environment: as g2.sh (MODEL, DRAFT, GPU, TRACE, CHAT_TRACE, CHAT_AGENTS, CHAT_TRAJ, P_FULL,
 # ATTN_WS_MB, WARMUP_MIN_S, WARMUP_MAX_S, and for a rehearsal POOL_SCALE, POOL_CAP, TRAJ,
-# MAX_CONTEXT), PROF (profiling/h800: reports, the rows of the profiled runs, the window readings),
+# MAX_CONTEXT), NCU_TIMEOUT_S (1800: a longer ncu cell is killed), PROF (profiling/h800: reports, the rows of the profiled runs, the window readings),
 # WINDOW_SCALE (1: multiplies every --profile-window, for a rehearsal on a faster or slower setup),
 # SELFSTOP (unset; 1: when the cells are done, copy PROF's m8_8 files and the logs to STORE, check
 # the copies, wait GRACE_S and shut the instance down; not if the copy check fails).
@@ -28,6 +28,7 @@ PROF=${PROF:-profiling/h800} LOGS=${LOGS:-$DATA/logs} CELLS=${CELLS:-$HERE/g3_ce
 POOL_SCALE=${POOL_SCALE:-1} POOL_CAP=${POOL_CAP:-} TRAJ=${TRAJ:-} MAX_CONTEXT=${MAX_CONTEXT:-} WARMUP_MIN_S=${WARMUP_MIN_S:-}
 WARMUP_MAX_S=${WARMUP_MAX_S:-300} WINDOW_SCALE=${WINDOW_SCALE:-1}
 NCU_PKGS=${NCU_PKGS:-cuda-nsight-compute-12-8}  # the toolkit's own: it supports every driver the toolkit does
+NCU_TIMEOUT_S=${NCU_TIMEOUT_S:-1800}  # per ncu cell: the 4060 rehearsal's slowest took 24 min with its memory full
 STORE=${STORE:-/root/autodl-fs/g3_results} GRACE_S=${GRACE_S:-360} SELFSTOP=${SELFSTOP:-}
 # Without this, nsys only sees NVTX strings registered in advance, and "window" is not.
 export NSYS_NVTX_PROFILER_REGISTER_ONLY=0
@@ -111,7 +112,7 @@ run_cell() {
       rm -f "$rep.sqlite";;
     ncu)
       [ -n "$NCU_OK" ] || { echo "  skipped: the ncu probe failed"; return 1; }
-      eval "ncu --nvtx $opts --kernel-name \"regex:gemm|gemv|nvjet|cutlass|xmma|Kernel2|Decode|Prefill\" \
+      eval "timeout $NCU_TIMEOUT_S ncu --nvtx $opts --kernel-name \"regex:gemm|gemv|nvjet|cutlass|xmma|Kernel2|Decode|Prefill\" \
             --metrics gpu__time_duration.sum,dram__bytes_read.sum,dram__bytes_write.sum,dram__throughput.avg.pct_of_peak_sustained_elapsed,sm__throughput.avg.pct_of_peak_sustained_elapsed \
             -o \"$rep\" -f $(offline_cmd "$cell" "$args")" || return 1
       [ -f "$rep.ncu-rep" ] || { echo "  no report written"; return 1; };;
