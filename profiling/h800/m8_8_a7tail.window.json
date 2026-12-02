@@ -1,0 +1,118 @@
+[
+ {
+  "file": "m8_8_a7tail.nsys-rep",
+  "window": "window",
+  "wall_ms": 59453.7189,
+  "node_level": false,
+  "gpu_busy_pct": 1.8,
+  "gpu_idle_gaps": {
+   "0-0.1ms": {
+    "n": 1072,
+    "total_ms": 4.0418
+   },
+   "0.1-1ms": {
+    "n": 5,
+    "total_ms": 1.3376
+   },
+   "1-10ms": {
+    "n": 1,
+    "total_ms": 1.1875
+   },
+   "10-100ms": {
+    "n": 0,
+    "total_ms": 0.0
+   },
+   "100-infms": {
+    "n": 1,
+    "total_ms": 58379.1319
+   }
+  },
+  "steps": {
+   "decode 1": {
+    "n": 78,
+    "host_median_ms": 13.8886,
+    "gpu_median_ms": 13.8693,
+    "gpu_span_median_ms": 13.9122,
+    "period_median_ms": 13.9182,
+    "period_p99_ms": 14.8421,
+    "busy_pct": 99.35,
+    "gpu_ms_per_step_by_class": {
+     "graph": 13.6653,
+     "other": 0.0138,
+     "copy": 0.0135
+    }
+   }
+  },
+  "steps_by_waiting": {
+   "waiting": {},
+   "none_waiting": {
+    "all": {
+     "n": 78,
+     "host_median_ms": 13.8886,
+     "gpu_median_ms": 13.8693,
+     "gpu_span_median_ms": 13.9122,
+     "period_median_ms": 13.9182,
+     "period_p99_ms": 14.8421,
+     "busy_pct": 99.35,
+     "gpu_ms_per_step_by_class": {
+      "graph": 13.6653,
+      "other": 0.0138,
+      "copy": 0.0135
+     }
+    }
+   }
+  },
+  "host_ranges": {
+   "step": {
+    "n": 78,
+    "total_ms": 1071.4408,
+    "share_pct": 1.8,
+    "median_ms": 13.8886,
+    "p99_ms": 14.3526,
+    "max_ms": 14.7141,
+    "gpu_median_ms": 13.8693
+   },
+   "schedule": {
+    "n": 78,
+    "total_ms": 1.4065,
+    "share_pct": 0.0,
+    "median_ms": 0.0143,
+    "p99_ms": 0.0608,
+    "max_ms": 0.1131,
+    "gpu_median_ms": 0.0
+   }
+  },
+  "kernel_classes": {
+   "graph": {
+    "total_ms": 1065.8953,
+    "share_pct": 99.9,
+    "n": 77
+   },
+   "other": {
+    "total_ms": 1.0748,
+    "share_pct": 0.1,
+    "n": 231
+   }
+  },
+  "top_kernels": [
+   {
+    "name": "reduce_kernel",
+    "total_ms": 0.7579,
+    "n": 77,
+    "mean_us": 9.84
+   },
+   {
+    "name": "index_elementwise_kernel",
+    "total_ms": 0.1618,
+    "n": 77,
+    "mean_us": 2.1
+   },
+   {
+    "name": "indexSelectSmallIndex",
+    "total_ms": 0.1552,
+    "n": 77,
+    "mean_us": 2.02
+   }
+  ]
+ }
+]

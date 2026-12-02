@@ -1,0 +1,376 @@
+[
+ {
+  "file": "m8_8_a5.nsys-rep",
+  "window": "window",
+  "wall_ms": 59373.7028,
+  "node_level": false,
+  "gpu_busy_pct": 99.69,
+  "gpu_idle_gaps": {
+   "0-0.1ms": {
+    "n": 79103,
+    "total_ms": 181.2202
+   },
+   "0.1-1ms": {
+    "n": 5,
+    "total_ms": 3.2143
+   },
+   "1-10ms": {
+    "n": 1,
+    "total_ms": 1.2583
+   },
+   "10-100ms": {
+    "n": 0,
+    "total_ms": 0.0
+   },
+   "100-infms": {
+    "n": 0,
+    "total_ms": 0.0
+   }
+  },
+  "steps": {
+   "decode 18": {
+    "n": 944,
+    "host_median_ms": 27.6256,
+    "gpu_median_ms": 28.3023,
+    "gpu_span_median_ms": 28.3424,
+    "period_median_ms": 28.3416,
+    "period_p99_ms": 32.3568,
+    "busy_pct": 99.82,
+    "gpu_ms_per_step_by_class": {
+     "graph": 28.2504,
+     "gemm": 0.12,
+     "other": 0.0953,
+     "attention": 0.0853,
+     "copy": 0.0151
+    }
+   },
+   "decode 20": {
+    "n": 308,
+    "host_median_ms": 27.6634,
+    "gpu_median_ms": 28.2427,
+    "gpu_span_median_ms": 28.2875,
+    "period_median_ms": 28.2998,
+    "period_p99_ms": 31.2693,
+    "busy_pct": 99.83,
+    "gpu_ms_per_step_by_class": {
+     "graph": 28.1364,
+     "other": 0.0194,
+     "copy": 0.0148
+    }
+   },
+   "decode 17": {
+    "n": 247,
+    "host_median_ms": 27.5753,
+    "gpu_median_ms": 28.21,
+    "gpu_span_median_ms": 28.2527,
+    "period_median_ms": 28.3038,
+    "period_p99_ms": 32.6505,
+    "busy_pct": 99.81,
+    "gpu_ms_per_step_by_class": {
+     "graph": 28.1638,
+     "gemm": 0.2279,
+     "attention": 0.1774,
+     "other": 0.1648,
+     "copy": 0.0152
+    }
+   },
+   "decode 19": {
+    "n": 169,
+    "host_median_ms": 27.7147,
+    "gpu_median_ms": 28.2999,
+    "gpu_span_median_ms": 28.3425,
+    "period_median_ms": 28.3605,
+    "period_p99_ms": 33.5396,
+    "busy_pct": 99.79,
+    "gpu_ms_per_step_by_class": {
+     "graph": 28.219,
+     "attention": 0.4993,
+     "gemm": 0.3356,
+     "other": 0.2373,
+     "copy": 0.0155
+    }
+   },
+   "decode 21": {
+    "n": 157,
+    "host_median_ms": 27.8796,
+    "gpu_median_ms": 28.5157,
+    "gpu_span_median_ms": 28.5423,
+    "period_median_ms": 28.5569,
+    "period_p99_ms": 29.1615,
+    "busy_pct": 99.8,
+    "gpu_ms_per_step_by_class": {
+     "graph": 28.2931,
+     "gemm": 0.3594,
+     "other": 0.2525,
+     "attention": 0.252,
+     "copy": 0.0155
+    }
+   },
+   "decode 16": {
+    "n": 142,
+    "host_median_ms": 25.7941,
+    "gpu_median_ms": 26.519,
+    "gpu_span_median_ms": 26.5584,
+    "period_median_ms": 26.5623,
+    "period_p99_ms": 94.4774,
+    "busy_pct": 99.69,
+    "gpu_ms_per_step_by_class": {
+     "graph": 25.7424,
+     "gemm": 1.1649,
+     "attention": 0.9514,
+     "other": 0.7773,
+     "copy": 0.0164
+    }
+   },
+   "decode 22": {
+    "n": 21,
+    "host_median_ms": 28.1054,
+    "gpu_median_ms": 28.7051,
+    "gpu_span_median_ms": 28.752,
+    "period_median_ms": 28.7696,
+    "period_p99_ms": 29.796,
+    "busy_pct": 99.17,
+    "gpu_ms_per_step_by_class": {
+     "graph": 28.6134,
+     "other": 0.0199,
+     "copy": 0.0151
+    }
+   },
+   "mixed 19": {
+    "n": 7,
+    "host_median_ms": 140.8655,
+    "gpu_median_ms": 139.9286,
+    "gpu_span_median_ms": 143.5916,
+    "period_median_ms": 141.711,
+    "period_p99_ms": 149.3917,
+    "busy_pct": 97.38,
+    "gpu_ms_per_step_by_class": {
+     "gemm": 38.0297,
+     "attention": 34.6563,
+     "other": 24.6905,
+     "graph": 8.4963,
+     "copy": 0.0728
+    }
+   },
+   "mixed 18": {
+    "n": 6,
+    "host_median_ms": 117.8579,
+    "gpu_median_ms": 89.215,
+    "gpu_span_median_ms": 92.5074,
+    "period_median_ms": 119.1912,
+    "period_p99_ms": 148.0728,
+    "busy_pct": 97.22,
+    "gpu_ms_per_step_by_class": {
+     "gemm": 29.4488,
+     "attention": 28.8844,
+     "other": 18.9142,
+     "graph": 9.5521,
+     "copy": 0.0561
+    }
+   },
+   "mixed 17": {
+    "n": 5,
+    "host_median_ms": 143.608,
+    "gpu_median_ms": 141.0293,
+    "gpu_span_median_ms": 144.6911,
+    "period_median_ms": 144.3398,
+    "period_p99_ms": 150.959,
+    "busy_pct": 97.49,
+    "gpu_ms_per_step_by_class": {
+     "gemm": 45.8248,
+     "attention": 38.6001,
+     "other": 29.9346,
+     "graph": 5.9295,
+     "copy": 0.0797
+    }
+   },
+   "mixed 20": {
+    "n": 4,
+    "host_median_ms": 82.1867,
+    "gpu_median_ms": 54.6547,
+    "gpu_span_median_ms": 56.3803,
+    "period_median_ms": 82.9247,
+    "period_p99_ms": 146.5571,
+    "busy_pct": 97.1,
+    "gpu_ms_per_step_by_class": {
+     "attention": 24.1363,
+     "graph": 14.5348,
+     "gemm": 14.5147,
+     "other": 8.2731,
+     "copy": 0.0541
+    }
+   },
+   "mixed 22": {
+    "n": 2,
+    "host_median_ms": 84.9686,
+    "gpu_median_ms": 65.1818,
+    "gpu_span_median_ms": 66.9662,
+    "period_median_ms": 85.6073,
+    "period_p99_ms": 121.2827,
+    "busy_pct": 96.94,
+    "gpu_ms_per_step_by_class": {
+     "attention": 20.8549,
+     "gemm": 18.2383,
+     "graph": 14.9523,
+     "other": 11.0812,
+     "copy": 0.055
+    }
+   }
+  },
+  "steps_by_waiting": {
+   "waiting": {
+    "all": {
+     "n": 2012,
+     "host_median_ms": 27.6608,
+     "gpu_median_ms": 28.2818,
+     "gpu_span_median_ms": 28.3261,
+     "period_median_ms": 28.3297,
+     "period_p99_ms": 97.5836,
+     "busy_pct": 99.69,
+     "gpu_ms_per_step_by_class": {
+      "graph": 27.8294,
+      "gemm": 0.6037,
+      "attention": 0.5619,
+      "other": 0.4068,
+      "copy": 0.0158
+     }
+    }
+   },
+   "none_waiting": {}
+  },
+  "host_ranges": {
+   "step": {
+    "n": 2012,
+    "total_ms": 57825.9404,
+    "share_pct": 97.39,
+    "median_ms": 27.6608,
+    "p99_ms": 96.8247,
+    "max_ms": 150.3004,
+    "gpu_median_ms": 28.2818
+   },
+   "schedule": {
+    "n": 2012,
+    "total_ms": 996.8647,
+    "share_pct": 1.68,
+    "median_ms": 0.3852,
+    "p99_ms": 1.8013,
+    "max_ms": 2.2584,
+    "gpu_median_ms": 0.0
+   },
+   "preempt": {
+    "n": 7,
+    "total_ms": 5.6455,
+    "share_pct": 0.01,
+    "median_ms": 0.7391,
+    "p99_ms": 1.679,
+    "max_ms": 1.7332,
+    "gpu_median_ms": 0.0
+   },
+   "evict": {
+    "n": 51,
+    "total_ms": 6.812,
+    "share_pct": 0.01,
+    "median_ms": 0.1273,
+    "p99_ms": 0.4584,
+    "max_ms": 0.7281,
+    "gpu_median_ms": 0.0
+   }
+  },
+  "kernel_classes": {
+   "graph": {
+    "total_ms": 55992.6884,
+    "share_pct": 94.65,
+    "n": 1987
+   },
+   "gemm": {
+    "total_ms": 1214.649,
+    "share_pct": 2.05,
+    "n": 6072
+   },
+   "attention": {
+    "total_ms": 1130.5451,
+    "share_pct": 1.91,
+    "n": 864
+   },
+   "other": {
+    "total_ms": 818.4635,
+    "share_pct": 1.38,
+    "n": 48779
+   }
+  },
+  "top_kernels": [
+   {
+    "name": "BatchPrefillWithPagedKVCacheKernel",
+    "total_ms": 1130.5451,
+    "n": 864,
+    "mean_us": 1308.5
+   },
+   {
+    "name": "nvjet_tst_128x256_64x4_2x1_v_bz_coopA_TNN",
+    "total_ms": 480.5068,
+    "n": 1224,
+    "mean_us": 392.57
+   },
+   {
+    "name": "nvjet_tst_320x128_64x3_1x2_h_bz_coopB_TNT",
+    "total_ms": 430.5101,
+    "n": 1836,
+    "mean_us": 234.48
+   },
+   {
+    "name": "vectorized_elementwise_kernel",
+    "total_ms": 284.2287,
+    "n": 20064,
+    "mean_us": 14.17
+   },
+   {
+    "name": "elementwise_kernel",
+    "total_ms": 268.3472,
+    "n": 12168,
+    "mean_us": 22.05
+   },
+   {
+    "name": "reduce_kernel",
+    "total_ms": 96.3441,
+    "n": 5491,
+    "mean_us": 17.55
+   },
+   {
+    "name": "unrolled_elementwise_kernel",
+    "total_ms": 90.9313,
+    "n": 3504,
+    "mean_us": 25.95
+   },
+   {
+    "name": "nvjet_tst_256x144_64x4_1x2_h_bz_coopA_TNT",
+    "total_ms": 49.6423,
+    "n": 180,
+    "mean_us": 275.79
+   },
+   {
+    "name": "nvjet_tst_128x160_64x5_4x1_v_bz_TNT",
+    "total_ms": 45.359,
+    "n": 1224,
+    "mean_us": 37.06
+   },
+   {
+    "name": "CatArrayBatchedCopy",
+    "total_ms": 43.6019,
+    "n": 1728,
+    "mean_us": 25.23
+   },
+   {
+    "name": "nvjet_tst_256x144_64x4_2x1_v_bz_coopA_TNT",
+    "total_ms": 37.0151,
+    "n": 144,
+    "mean_us": 257.05
+   },
+   {
+    "name": "nvjet_tst_256x152_64x4_2x1_v_bz_coopA_TNT",
+    "total_ms": 36.6514,
+    "n": 180,
+    "mean_us": 203.62
+   }
+  ]
+ }
+]
