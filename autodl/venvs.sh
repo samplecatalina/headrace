@@ -31,6 +31,10 @@ REF=$HERE/ref
 ENVS=${ENVS:-/opt/envs}
 ROOT=${ENVS_ROOT:-$DATA/envs}
 STORE=${STORE:-/root/autodl-fs/miniserve-envs}
+# uv's cache sits on the data disk next to the environments, and the environments are hardlinked
+# from it rather than copied: a copy would need twice the room (sglang's environment alone is
+# 20 GB on a 50 GB disk). Removing the cache afterwards leaves the environments whole.
+UV_CACHE=${UV_CACHE:-$ROOT/.uv-cache}
 PYPI_MIRROR=${PYPI_MIRROR:-http://mirrors.aliyun.com/pypi/simple/}       # the platform's own pip configuration
 MIRROR_HOST=${MIRROR_HOST:-mirrors.aliyun.com}
 TORCH_MIRROR=${TORCH_MIRROR:-http://mirrors.aliyun.com/pytorch-wheels}
@@ -85,7 +89,7 @@ cu_of() { grep -oE '^torch==[^+]*\+(cu[0-9]+)' "$REF/$1.packages" | sed 's/.*+//
 build_one() {
   local name=$1 py dir=$ROOT/$1 src=$ROOT/src
   local pyver; pyver=$(ref_get "$name" python)
-  export UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_CACHE_DIR=$DATA/uv-cache UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1
+  export UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_CACHE_DIR=$UV_CACHE UV_LINK_MODE=hardlink UV_COMPILE_BYTECODE=1
   # The image's exact patch release when uv can install it; otherwise the newest of that minor
   # version uv knows (a patch release newer than the pinned uv), said in the log and in env.python.
   turbo; uv python install "$pyver" || { echo "  python $pyver not available to uv $(uv --version | cut -d' ' -f2); using ${pyver%.*}"; pyver=${pyver%.*}; uv python install "$pyver"; }
@@ -96,12 +100,18 @@ build_one() {
   split_req "$name"
   local cu; cu=$(cu_of "$name")
   echo "  $name: python $(cat "$ROOT/$name.python"), $(grep -c '^[a-z0-9]' "$DATA/req_$name.main") packages from $PYPI_MIRROR"
-  uv pip install -q --python "$dir/bin/python" --no-deps --require-hashes --index-strategy unsafe-best-match \
-     --index-url "$PYPI_MIRROR" --allow-insecure-host "$MIRROR_HOST" \
-     ${cu:+--find-links "$TORCH_MIRROR/$cu/"} -r "$DATA/req_$name.main" || return 1
+  # Mirrors time out now and then on single files: a longer timeout, and the whole install
+  # again (uv keeps what it already has in its cache) up to three times.
+  local try
+  for try in 1 2 3; do
+    UV_HTTP_TIMEOUT=300 uv pip install -q --python "$dir/bin/python" --no-deps --require-hashes --index-strategy unsafe-best-match \
+       --index-url "$PYPI_MIRROR" --allow-insecure-host "$MIRROR_HOST" \
+       ${cu:+--find-links "$TORCH_MIRROR/$cu/"} -r "$DATA/req_$name.main" && break
+    [ $try = 3 ] && return 1; echo "  install attempt $try failed; again"
+  done
   if [ -s "$DATA/req_$name.flashinfer" ]; then
     echo "  $name: FlashInfer's JIT cache from flashinfer.ai/whl/${cu:-cu128}"
-    turbo; uv pip install -q --python "$dir/bin/python" --no-deps --require-hashes --no-index \
+    turbo; UV_HTTP_TIMEOUT=600 uv pip install -q --python "$dir/bin/python" --no-deps --require-hashes --no-index \
         --find-links "https://flashinfer.ai/whl/${cu:-cu128}/flashinfer-jit-cache/" -r "$DATA/req_$name.flashinfer"
     local rc=$?; noturbo; [ $rc = 0 ] || return 1
   fi
@@ -112,7 +122,7 @@ build_one() {
     minisgl-9a91cfa) checkout "$MINISGL_REPO" "$MINISGL_COMMIT" "$src/mini-sglang" && \
                      uv pip install -q --python "$dir/bin/python" --no-deps -e "$src/mini-sglang" || return 1;;
   esac
-  rm -rf "$DATA/uv-cache"
+  rm -rf "$UV_CACHE"
   du -sh "$dir"
 }
 checkout() {  # checkout URL COMMIT DIR
