@@ -1,0 +1,20 @@
+# Distributions of the sglang image that the environment on the instance does not install.
+# env_check (autodl/m9_lib.sh) ignores exactly these names; anything else that differs refuses the run.
+# Format: name  reason
+#
+# Ubuntu's own tools, installed by apt into the system interpreter of the image (Ubuntu 24.04),
+# not by sglang. No distribution in the image requires them except each other (checked against
+# every distribution's Requires-Dist in the image).
+dbus-python          apt: system message bus bindings
+devscripts           apt: Debian packaging scripts
+httplib2             apt: required only by launchpadlib
+launchpadlib         apt: Launchpad client
+lazr-restfulclient   apt: required only by launchpadlib
+lazr-uri             apt: required only by launchpadlib
+pygobject            apt: GObject bindings
+python-apt           apt: apt bindings
+wadllib              apt: required only by launchpadlib
+# Built from source in the image for multi-node expert parallelism (it needs NVSHMEM). sglang
+# imports it only in python/sglang/srt/layers/moe/token_dispatcher/deepep.py, for mixture-of-experts
+# models with the deepep all-to-all backend; the models measured here are dense.
+deep-ep              expert-parallel MoE dispatch, unused by dense models

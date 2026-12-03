@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# The environments of the engines and the load generator this engine is compared against, on a
+# rented instance that cannot run their images (it is a container itself). Each is rebuilt as a
+# virtual environment holding exactly its image's package list (autodl/ref/<name>.packages, read
+# out of the image by autodl/ref/extract.sh), under its image's Python version, next to its
+# image's CUDA toolkit; then checked against that list. This engine's own environment is built
+# the same way from its lock file by setup.sh. So every engine stands at the same distance from
+# its own image: only the instance (OS user space, driver, CPU, GPU) is shared and not matched.
+#
+#   bash autodl/venvs.sh [NAME ...]     build (default: all three), then check
+#   bash autodl/venvs.sh --check        check only
+#   bash autodl/venvs.sh --backup       check, then pack each environment into STORE
+#   bash autodl/venvs.sh --restore      unpack them from STORE, then check
+#
+# Names: sglang-v0.5.10, minisgl-9a91cfa, genai-bench-0.0.5. They live on the data disk
+# ($DATA/envs, reached as /opt/envs): together they are about 30 GB, more than the system disk
+# that a saved image keeps. A new instance gets them back with --restore.
+#
+# Where packages come from: the index of each one's image -- PyPI (through PYPI_MIRROR when the
+# instance cannot reach it), PyTorch's index for the +cuXXX builds, FlashInfer's for its JIT
+# cache -- installed with --no-deps, so the list is the whole environment and nothing is
+# resolved on the instance. Distributions the image built from source are built here from the
+# same commit (sglang at v0.5.10, mini-sglang at 9a91cfa, both editable as in their images).
+# autodl/ref/<name>.exclude lists, with reasons, what is deliberately not installed.
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+source "$HERE/env.sh"
+source "$HERE/lib.sh"
+REF=$HERE/ref
+ENVS=${ENVS:-/opt/envs}
+ROOT=${ENVS_ROOT:-$DATA/envs}
+STORE=${STORE:-/root/autodl-fs/miniserve-envs}
+PYPI_MIRROR=${PYPI_MIRROR:-https://mirrors.aliyun.com/pypi/simple/}
+ALL=(sglang-v0.5.10 minisgl-9a91cfa genai-bench-0.0.5)
+SGLANG_REPO=${SGLANG_REPO:-https://github.com/sgl-project/sglang.git}
+SGLANG_COMMIT=1519acf37c23f2189adb93f57ca9cd2db1bebf18     # tag v0.5.10, the commit the image was built from
+MINISGL_REPO=${MINISGL_REPO:-https://github.com/sgl-project/mini-sglang.git}
+MINISGL_COMMIT=9a91cfafe754aa85daee49998176275667eb58f2
+mode=build; names=()
+for a in "$@"; do case $a in --check|--backup|--restore) mode=${a#--};; *) names+=("$a");; esac; done
+[ ${#names[@]} -gt 0 ] || names=("${ALL[@]}")
+mkdir -p "$DATA/logs"
+exec > >(tee -a "$DATA/logs/venvs_${mode}_$(date +%Y%m%dT%H%M%S).log") 2>&1
+SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo
+turbo() { if [ -f /etc/network_turbo ]; then source /etc/network_turbo >/dev/null; fi; }
+noturbo() { unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; }
+ref_get() { sed -n "s/^$2=//p" "$REF/$1.meta"; }
+
+# /opt/envs is a link (in the saved image) to the data disk (not in it).
+link() {
+  mkdir -p "$ROOT" || return 1
+  if [ -L "$ENVS" ]; then [ "$(readlink "$ENVS")" = "$ROOT" ] || $SUDO ln -sfn "$ROOT" "$ENVS"
+  elif [ -e "$ENVS" ]; then echo "  $ENVS exists and is not a link"; return 1
+  else $SUDO ln -s "$ROOT" "$ENVS"; fi
+  echo "  $ENVS -> $(readlink "$ENVS")"
+}
+
+# The image's CUDA toolkit, the same minimal set of packages setup.sh installs for 12.8, from
+# the NVIDIA repository setup.sh configured.
+toolkit() {
+  local v; v=$(ref_get "$1" nvcc | sed -n 's/.*cuda_\([0-9]*\)\.\([0-9]*\).*/\1-\2/p')
+  [ -n "$v" ] || { echo "  $1: no nvcc in its image"; return 0; }
+  local dot=${v/-/.}
+  if [ -x "/usr/local/cuda-$dot/bin/nvcc" ]; then echo "  nvcc $dot present"; return 0; fi
+  $SUDO apt-get update -qq || return 1
+  DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq --no-install-recommends \
+    cuda-nvcc-$v cuda-cudart-dev-$v cuda-cccl-$v cuda-nvrtc-dev-$v libcublas-dev-$v libcurand-dev-$v cuda-nvtx-$v cuda-profiler-api-$v \
+    || { echo "  cuda $dot packages not available (run setup.sh first: it adds NVIDIA's repository)"; return 1; }
+  "/usr/local/cuda-$dot/bin/nvcc" --version | tail -1
+}
+
+excluded() { grep -v '^#' "$REF/$1.exclude" 2>/dev/null | awk 'NF {print $1}'; }
+from_source() { awk '{split($1, a, "=="); print a[1]}' "$REF/$1.sources" 2>/dev/null; }
+# The requirements installed from indexes: the list minus exclusions and minus what is built from
+# source below (sglang-router's image wheel was a local build; the same version comes from PyPI).
+requirements() {
+  local skip; skip=$( (excluded "$1"; from_source "$1" | grep -vx sglang-router) | sort -u)
+  grep -v '^#' "$REF/$1.packages" | awk -v s="$skip" 'BEGIN { n = split(s, a, "\n"); for (i = 1; i <= n; i++) x[a[i]] = 1 }
+    { split($1, p, "=="); if (!(p[1] in x)) print }'
+}
+indexes() {
+  local cu; cu=$(grep -oE '^torch==[^+]*\+(cu[0-9]+)' "$REF/$1.packages" | sed 's/.*+//')
+  echo "--index-strategy unsafe-best-match"
+  [ -n "$cu" ] && echo "--extra-index-url https://download.pytorch.org/whl/$cu"
+  grep -q '^flashinfer-jit-cache==' "$REF/$1.packages" && echo "--extra-index-url https://flashinfer.ai/whl/${cu:-cu128}"
+}
+
+build_one() {
+  local name=$1 py dir=$ROOT/$1 src=$ROOT/src
+  local pyver; pyver=$(ref_get "$name" python)
+  export UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_CACHE_DIR=$DATA/uv-cache UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1
+  # The image's exact patch release when uv can install it; otherwise the newest of that minor
+  # version uv knows (a patch release newer than the pinned uv), said in the log and in env.python.
+  turbo; uv python install "$pyver" || { echo "  python $pyver not available to uv $(uv --version | cut -d' ' -f2); using ${pyver%.*}"; pyver=${pyver%.*}; uv python install "$pyver"; }
+  local rc=$?; noturbo; [ $rc = 0 ] || return 1
+  py=$(uv python find "$pyver") || return 1
+  mkdir -p "$ROOT" && "$py" -c "import sys; print(sys.version.split()[0])" > "$ROOT/$name.python"
+  rm -rf "$dir" && uv venv -q "$dir" --python "$py" || return 1
+  requirements "$name" > "$DATA/req_$name.txt"
+  echo "  $name: python $pyver, $(wc -l < "$DATA/req_$name.txt") packages from indexes"
+  # The lock-free install has no hashes to protect it, so the mirror is only a fallback: PyPI
+  # first. PyPI does not accept a second upload of a file name, so name==version is one wheel.
+  uv pip install -q --python "$dir/bin/python" --no-deps $(indexes "$name") -r "$DATA/req_$name.txt" \
+    || { echo "  from PyPI failed; trying $PYPI_MIRROR"
+         uv pip install -q --python "$dir/bin/python" --no-deps $(indexes "$name") --index-url "$PYPI_MIRROR" \
+           -r "$DATA/req_$name.txt"; } || return 1
+  mkdir -p "$src"
+  case $name in
+    sglang-v0.5.10) checkout "$SGLANG_REPO" "$SGLANG_COMMIT" "$src/sglang" && \
+                    uv pip install -q --python "$dir/bin/python" --no-deps -e "$src/sglang/python" || return 1;;
+    minisgl-9a91cfa) checkout "$MINISGL_REPO" "$MINISGL_COMMIT" "$src/mini-sglang" && \
+                     uv pip install -q --python "$dir/bin/python" --no-deps -e "$src/mini-sglang" || return 1;;
+  esac
+  rm -rf "$DATA/uv-cache"
+  du -sh "$dir"
+}
+checkout() {  # checkout URL COMMIT DIR
+  turbo
+  if [ -d "$3/.git" ]; then git -C "$3" fetch -q origin; else git clone -q "$1" "$3"; fi
+  local rc=$?; noturbo; [ $rc = 0 ] || return 1
+  git -C "$3" checkout -q "$2" && echo "  $(basename "$3") at $(git -C "$3" rev-parse --short HEAD)"
+}
+
+LIST_PY='
+import importlib.metadata as m, re
+norm = lambda n: re.sub(r"[-_.]+", "-", n).lower()
+print("\n".join(sorted({norm(d.metadata["Name"]) + "==" + d.version for d in m.distributions() if d.metadata["Name"]})))
+'
+check_one() {
+  local name=$1 d
+  [ -x "$ENVS/$name/bin/python" ] || { echo "  no $ENVS/$name"; return 1; }
+  d=$(diff <(grep -v '^#' "$REF/$name.packages" | grep -vE "^($(excluded "$name" | paste -sd'|'))==") \
+           <("$ENVS/$name/bin/python" -c "$LIST_PY")) \
+    || { echo "  $name differs from its image (< image, > here):"; echo "$d" | sed 's/^/    /'; return 1; }
+  "$ENVS/$name/bin/python" -c "$LIST_PY" | sha256sum | cut -d' ' -f1 > "$ROOT/$name.installed.sha256"
+  echo "  $name: identical to its image ($(grep -vc '^#' "$REF/$name.packages") listed, $(excluded "$name" | wc -l) excluded);" \
+       "installed list sha256 $(cut -c1-16 "$ROOT/$name.installed.sha256")"
+}
+
+off_system_disk() { local p=$1; while [ ! -e "$p" ]; do p=$(dirname "$p"); done; [ "$(df --output=target "$p" | tail -1)" != / ]; }
+backup() {
+  off_system_disk "$STORE" || { echo "  $STORE is on the system disk (is the file storage mounted?)"; return 1; }
+  mkdir -p "$STORE" && (cd "$ROOT" && tar cf "$STORE/envs.tar" "${names[@]}" src *.installed.sha256 2>/dev/null) \
+    && sha256sum "$STORE/envs.tar" > "$STORE/envs.tar.sha256" && du -sh "$STORE/envs.tar"
+}
+restore() { (cd "$STORE" && sha256sum -c --quiet envs.tar.sha256) && mkdir -p "$ROOT" && tar xf "$STORE/envs.tar" -C "$ROOT"; }
+
+el "venvs: $mode ${names[*]}; $ENVS -> $ROOT"
+case $mode in
+  build)
+    must "link $ENVS" link
+    for n in "${names[@]}"; do
+      step "$n: CUDA toolkit" toolkit "$n"
+      step "$n: build" build_one "$n" && step "$n: check" check_one "$n"
+    done
+    df -h / "$DATA" | sed 's/^/  /';;
+  check) for n in "${names[@]}"; do step "$n: check" check_one "$n"; done;;
+  backup) for n in "${names[@]}"; do must "$n: check" check_one "$n"; done; must "pack into $STORE" backup;;
+  restore) must "link $ENVS" link; must "unpack from $STORE" restore; for n in "${names[@]}"; do step "$n: check" check_one "$n"; done;;
+esac
+finish

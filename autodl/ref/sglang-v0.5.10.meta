@@ -1,0 +1,7 @@
+image=lmsysorg/sglang:v0.5.10
+image_id=sha256:f3558f08ca2b8c6148049767334538413efa00a73c0419f5b122b546bc0e2f23
+repo_digest=lmsysorg/sglang@sha256:f3558f08ca2b8c6148049767334538413efa00a73c0419f5b122b546bc0e2f23
+python=3.12.3
+cuda_version=12.9.1
+nvcc=Build cuda_12.9.r12.9/compiler.36037853_0
+packages_sha256=02bd9f9b5723008c77d137974644014944dec88b9763a6eee409cbf6d621e7d8

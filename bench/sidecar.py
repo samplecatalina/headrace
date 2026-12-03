@@ -33,6 +33,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import platform
 import subprocess
 import threading
@@ -321,16 +322,38 @@ def _first_line(cmd: list[str]) -> str:
     return lines[-1].strip() if cmd[0] == "nvcc" and lines else (lines[0].strip() if lines else "unavailable")
 
 
+def python_packages() -> list[str]:
+    """``name==version`` of every distribution the running interpreter can import, sorted and
+    deduplicated. Read through importlib.metadata, so it works in an environment without pip
+    (the blueprint's image has none) and describes exactly the interpreter doing the work."""
+    from importlib import metadata
+
+    seen = {f"{normalize_name(d.metadata['Name'])}=={d.version}" for d in metadata.distributions()
+            if d.metadata["Name"]}
+    return sorted(seen)
+
+
+def normalize_name(name: str) -> str:
+    """A distribution name as package indexes compare them (PEP 503)."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
 def build_environment() -> dict:
     """What the code was built and resolved with: the lock file's hash, the host compiler and
-    nvcc versions, and the image (``MINISERVE_IMAGE_ID``, set by whoever starts the container or
-    the instance; empty when nobody did)."""
+    nvcc versions, the image (``MINISERVE_IMAGE_ID``, set by whoever starts the container or
+    the instance; empty when nobody did), the machine (``MINISERVE_INSTANCE``: on a rented
+    instance its label, because absolute numbers are only comparable within one instance), and
+    the hash of the running interpreter's package list. ``MINISERVE_ENV_REF`` names the reference
+    package list this environment was checked against, when a job script did that check."""
     lock = Path(__file__).resolve().parents[1] / "uv.lock"
     return dict(
         uv_lock_sha256=hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else "",
         cxx=_first_line([os.environ.get("CXX", "g++"), "--version"]),
         nvcc=_first_line(["nvcc", "--version"]),
         image_id=os.environ.get("MINISERVE_IMAGE_ID", ""),
+        instance=os.environ.get("MINISERVE_INSTANCE", ""),
+        python_env_sha256=hashlib.sha256("\n".join(python_packages()).encode()).hexdigest(),
+        python_env_ref=os.environ.get("MINISERVE_ENV_REF", ""),
     )
 
 

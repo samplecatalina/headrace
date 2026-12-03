@@ -1,0 +1,7 @@
+image=minisgl-9a91cfa:blueprint
+image_id=sha256:a268890b4bf9bf00bb005265463b2b2f3349b5fe7cfdf9b9da3a01b68114ba4a
+repo_digest=minisgl-9a91cfa@sha256:a268890b4bf9bf00bb005265463b2b2f3349b5fe7cfdf9b9da3a01b68114ba4a
+python=3.12.3
+cuda_version=12.8.1
+nvcc=Build cuda_12.8.r12.8/compiler.35583870_0
+packages_sha256=5ce045fd7b6b7aa5e4a37ca77b026f2e960015ad024fb7e7f523f87460e828ca

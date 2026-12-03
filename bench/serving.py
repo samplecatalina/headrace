@@ -414,7 +414,9 @@ def main() -> int:
         dict(
             run_id=run_id,
             config=vars(args),
-            environment=dict(client=fairness["client"], cpu=fairness["cpu"], **runtime),
+            environment=dict(client=fairness["client"], cpu=fairness["cpu"], **runtime,
+                             instance=os.environ.get("MINISERVE_INSTANCE", ""),
+                             server_env=json.loads(os.environ.get("MINISERVE_SERVER_ENV") or "{}")),
             preflight=pre,
             warmup=dict(seconds=args.warmup_s, ratio=round(ratio, 4),
                         note="genai-bench discards this fraction of every run; both sides of a comparison use the same seconds"),

@@ -1,0 +1,7 @@
+image=miniserve-bench:latest
+image_id=sha256:95a14ee093e1c19970bad2305c755242d297834f81c7ab94c4de4fc14bfc5046
+repo_digest=miniserve-bench@sha256:95a14ee093e1c19970bad2305c755242d297834f81c7ab94c4de4fc14bfc5046
+python=3.12.14
+cuda_version=
+nvcc=none
+packages_sha256=78e72f489446fa80a31645d56e21ecb9aac0c512a52110b81df2c10dfce62270
