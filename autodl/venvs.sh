@@ -37,6 +37,7 @@ STORE=${STORE:-/root/autodl-fs/miniserve-envs}
 UV_CACHE=${UV_CACHE:-$ROOT/.uv-cache}
 PYPI_MIRROR=${PYPI_MIRROR:-http://mirrors.aliyun.com/pypi/simple/}       # the platform's own pip configuration
 MIRROR_HOST=${MIRROR_HOST:-mirrors.aliyun.com}
+MIRRORS=${MIRRORS:-"$PYPI_MIRROR https://repo.huaweicloud.com/repository/pypi/simple/ https://pypi.tuna.tsinghua.edu.cn/simple/ $PYPI_MIRROR https://repo.huaweicloud.com/repository/pypi/simple/"}
 TORCH_MIRROR=${TORCH_MIRROR:-http://mirrors.aliyun.com/pytorch-wheels}
 ALL=(sglang-v0.5.10 minisgl-9a91cfa genai-bench-0.0.5)
 SGLANG_REPO=${SGLANG_REPO:-https://github.com/sgl-project/sglang.git}
@@ -100,14 +101,17 @@ build_one() {
   split_req "$name"
   local cu; cu=$(cu_of "$name")
   echo "  $name: python $(cat "$ROOT/$name.python"), $(grep -c '^[a-z0-9]' "$DATA/req_$name.main") packages from $PYPI_MIRROR"
-  # Mirrors time out now and then on single files: a longer timeout, and the whole install
-  # again (uv keeps what it already has in its cache) up to three times.
-  local try
-  for try in 1 2 3; do
-    UV_HTTP_TIMEOUT=300 uv pip install -q --python "$dir/bin/python" --no-deps --require-hashes --index-strategy unsafe-best-match \
-       --index-url "$PYPI_MIRROR" --allow-insecure-host "$MIRROR_HOST" \
-       ${cu:+--find-links "$TORCH_MIRROR/$cu/"} -r "$DATA/req_$name.main" && break
-    [ $try = 3 ] && return 1; echo "  install attempt $try failed; again"
+  # Mirrors stall on single files under many parallel connections (uv opens 50): at most
+  # UV_CONCURRENT_DOWNLOADS at once, and each attempt on the next mirror in MIRRORS (uv keeps what
+  # it already has in its cache). The hashes decide what is accepted, whichever mirror served it.
+  local try=0 m host
+  for m in $MIRRORS; do
+    try=$((try + 1)); host=$(echo "$m" | sed -E 's#^[a-z]+://([^/]+).*#\1#')
+    echo "  attempt $try: $m"
+    UV_HTTP_TIMEOUT=300 UV_CONCURRENT_DOWNLOADS=${UV_CONCURRENT_DOWNLOADS:-8} uv pip install -q --python "$dir/bin/python" \
+       --no-deps --require-hashes --index-strategy unsafe-best-match --index-url "$m" --allow-insecure-host "$host" \
+       --allow-insecure-host "$MIRROR_HOST" ${cu:+--find-links "$TORCH_MIRROR/$cu/"} -r "$DATA/req_$name.main" && break
+    [ "$m" = "${MIRRORS##* }" ] && return 1
   done
   if [ -s "$DATA/req_$name.flashinfer" ]; then
     echo "  $name: FlashInfer's JIT cache from flashinfer.ai/whl/${cu:-cu128}"
