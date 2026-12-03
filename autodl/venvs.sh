@@ -16,10 +16,11 @@
 # ($DATA/envs, reached as /opt/envs): together they are about 30 GB, more than the system disk
 # that a saved image keeps. A new instance gets them back with --restore.
 #
-# Where packages come from: the index of each one's image -- PyPI (through PYPI_MIRROR when the
-# instance cannot reach it), PyTorch's index for the +cuXXX builds, FlashInfer's for its JIT
-# cache -- installed with --no-deps, so the list is the whole environment and nothing is
-# resolved on the instance. Distributions the image built from source are built here from the
+# Where packages come from: autodl/ref/<name>.requirements pins every file to the sha256 the
+# official index publishes (PyPI, PyTorch's index for the +cuXXX builds, FlashInfer's for its JIT
+# cache); the bytes are fetched from mirrors near the instance (PyPI straight from the instance
+# runs at about 170 KB/s) and refused unless they hash to an official value. Installed with
+# --no-deps, so the list is the whole environment and nothing is resolved on the instance. Distributions the image built from source are built here from the
 # same commit (sglang at v0.5.10, mini-sglang at 9a91cfa, both editable as in their images).
 # autodl/ref/<name>.exclude lists, with reasons, what is deliberately not installed.
 set -uo pipefail
@@ -30,7 +31,9 @@ REF=$HERE/ref
 ENVS=${ENVS:-/opt/envs}
 ROOT=${ENVS_ROOT:-$DATA/envs}
 STORE=${STORE:-/root/autodl-fs/miniserve-envs}
-PYPI_MIRROR=${PYPI_MIRROR:-https://mirrors.aliyun.com/pypi/simple/}
+PYPI_MIRROR=${PYPI_MIRROR:-http://mirrors.aliyun.com/pypi/simple/}       # the platform's own pip configuration
+MIRROR_HOST=${MIRROR_HOST:-mirrors.aliyun.com}
+TORCH_MIRROR=${TORCH_MIRROR:-http://mirrors.aliyun.com/pytorch-wheels}
 ALL=(sglang-v0.5.10 minisgl-9a91cfa genai-bench-0.0.5)
 SGLANG_REPO=${SGLANG_REPO:-https://github.com/sgl-project/sglang.git}
 SGLANG_COMMIT=1519acf37c23f2189adb93f57ca9cd2db1bebf18     # tag v0.5.10, the commit the image was built from
@@ -70,21 +73,15 @@ toolkit() {
 }
 
 excluded() { grep -v '^#' "$REF/$1.exclude" 2>/dev/null | awk 'NF {print $1}'; }
-from_source() { awk '{split($1, a, "=="); print a[1]}' "$REF/$1.sources" 2>/dev/null; }
-# The requirements installed from indexes: the list minus exclusions and minus what is built from
-# source below (sglang-router's image wheel was a local build; the same version comes from PyPI).
-requirements() {
-  local skip; skip=$( (excluded "$1"; from_source "$1" | grep -vx sglang-router) | sort -u)
-  grep -v '^#' "$REF/$1.packages" | awk -v s="$skip" 'BEGIN { n = split(s, a, "\n"); for (i = 1; i <= n; i++) x[a[i]] = 1 }
-    { split($1, p, "=="); if (!(p[1] in x)) print }'
+# The requirements, hash-pinned to the official indexes' files (autodl/ref/hashes.py). Any mirror
+# can serve them: a file whose sha256 is not an official one is refused. FlashInfer's JIT cache is
+# not on PyPI or its mirrors and comes from FlashInfer's own index, through the platform's proxy.
+split_req() {  # split_req NAME: $DATA/req_NAME.main and $DATA/req_NAME.flashinfer
+  awk -v m="$DATA/req_$1.main" -v f="$DATA/req_$1.flashinfer" '
+    /^#/ { next } /^[a-z0-9]/ { out = ($0 ~ /^flashinfer-jit-cache==/) ? f : m } { print > out }' "$REF/$1.requirements"
+  touch "$DATA/req_$1.flashinfer"
 }
-indexes() {
-  local cu; cu=$(grep -oE '^torch==[^+]*\+(cu[0-9]+)' "$REF/$1.packages" | sed 's/.*+//')
-  echo "--index-strategy unsafe-best-match"
-  [ -n "$cu" ] && echo "--extra-index-url https://download.pytorch.org/whl/$cu"
-  grep -q '^flashinfer-jit-cache==' "$REF/$1.packages" && echo "--extra-index-url https://flashinfer.ai/whl/${cu:-cu128}"
-}
-
+cu_of() { grep -oE '^torch==[^+]*\+(cu[0-9]+)' "$REF/$1.packages" | sed 's/.*+//'; }
 build_one() {
   local name=$1 py dir=$ROOT/$1 src=$ROOT/src
   local pyver; pyver=$(ref_get "$name" python)
@@ -96,14 +93,18 @@ build_one() {
   py=$(uv python find "$pyver") || return 1
   mkdir -p "$ROOT" && "$py" -c "import sys; print(sys.version.split()[0])" > "$ROOT/$name.python"
   rm -rf "$dir" && uv venv -q "$dir" --python "$py" || return 1
-  requirements "$name" > "$DATA/req_$name.txt"
-  echo "  $name: python $pyver, $(wc -l < "$DATA/req_$name.txt") packages from indexes"
-  # The lock-free install has no hashes to protect it, so the mirror is only a fallback: PyPI
-  # first. PyPI does not accept a second upload of a file name, so name==version is one wheel.
-  uv pip install -q --python "$dir/bin/python" --no-deps $(indexes "$name") -r "$DATA/req_$name.txt" \
-    || { echo "  from PyPI failed; trying $PYPI_MIRROR"
-         uv pip install -q --python "$dir/bin/python" --no-deps $(indexes "$name") --index-url "$PYPI_MIRROR" \
-           -r "$DATA/req_$name.txt"; } || return 1
+  split_req "$name"
+  local cu; cu=$(cu_of "$name")
+  echo "  $name: python $(cat "$ROOT/$name.python"), $(grep -c '^[a-z0-9]' "$DATA/req_$name.main") packages from $PYPI_MIRROR"
+  uv pip install -q --python "$dir/bin/python" --no-deps --require-hashes --index-strategy unsafe-best-match \
+     --index-url "$PYPI_MIRROR" --allow-insecure-host "$MIRROR_HOST" \
+     ${cu:+--find-links "$TORCH_MIRROR/$cu/"} -r "$DATA/req_$name.main" || return 1
+  if [ -s "$DATA/req_$name.flashinfer" ]; then
+    echo "  $name: FlashInfer's JIT cache from flashinfer.ai/whl/${cu:-cu128}"
+    turbo; uv pip install -q --python "$dir/bin/python" --no-deps --require-hashes --no-index \
+        --find-links "https://flashinfer.ai/whl/${cu:-cu128}/flashinfer-jit-cache/" -r "$DATA/req_$name.flashinfer"
+    local rc=$?; noturbo; [ $rc = 0 ] || return 1
+  fi
   mkdir -p "$src"
   case $name in
     sglang-v0.5.10) checkout "$SGLANG_REPO" "$SGLANG_COMMIT" "$src/sglang" && \
