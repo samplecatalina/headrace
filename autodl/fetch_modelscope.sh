@@ -33,9 +33,12 @@ one() {
     ( cd "$dir" && for t in 1 2 3 4 5; do curl -sfL -C - --retry 5 -o "$f" "https://www.modelscope.cn/models/$repo/resolve/master/$f" && break; sleep 5; done ) &
   done
   for f in $SMALL; do
-    [ -s "$dir/$f" ] || curl -sfL --retry 5 -o "$dir/$f" "https://hf-mirror.com/$repo/resolve/$rev/$f" || echo "  $f: not fetched"
+    [ -s "$dir/$f" ] || curl -sfL --retry 5 -C - -o "$dir/$f" "https://hf-mirror.com/$repo/resolve/$rev/$f" || echo "  $f: not fetched"
   done
   wait
+  # The small files are not in the LFS manifest; a cut-off download of one (it happened to a
+  # tokenizer.json) must at least fail to parse.
+  python -c "import json, sys; [json.load(open(f)) for f in sys.argv[1:]]" "$dir"/*.json || { echo "  a JSON file in $dir does not parse"; return 1; }
   echo "  $repo at $rev: $(du -sh "$dir" | cut -f1)"
 }
 for m in "$@"; do step "fetch $m" one "$m"; done
