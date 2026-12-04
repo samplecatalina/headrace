@@ -28,6 +28,8 @@ one() {
     [ -n "$STAGE" ] && [ -s "$STAGE/$f" ] && [ ! -s "$dir/$f" ] && mv "$STAGE/$f" "$dir/$f"
   done
   for f in $shards; do
+    local want; want=$(awk -v r="$repo" -v f="$f" '$2 == r && $4 == f {print $1}' "$HERE/weights.sha256")
+    [ -s "$dir/$f" ] && [ "$(sha256sum "$dir/$f" | cut -d' ' -f1)" = "$want" ] && { echo "  $f: already complete"; continue; }
     ( cd "$dir" && for t in 1 2 3 4 5; do curl -sfL -C - --retry 5 -o "$f" "https://www.modelscope.cn/models/$repo/resolve/master/$f" && break; sleep 5; done ) &
   done
   for f in $SMALL; do
