@@ -29,3 +29,5 @@ export MINISERVE_IN_CONTAINER=1
 # The saved image's name, written once after saving it (the platform shows it in the console).
 [ -z "${MINISERVE_IMAGE_ID:-}" ] && [ -f "$DATA/IMAGE_ID" ] && export MINISERVE_IMAGE_ID=$(cat "$DATA/IMAGE_ID")
 mkdir -p "$HOME"
+# On a new instance the data disk is empty and /cache (a link in the saved image) points nowhere.
+[ -L /cache ] && [ ! -e /cache ] && mkdir -p "$(readlink /cache)"/{flashinfer,triton,tvm-ffi,huggingface} 2>/dev/null

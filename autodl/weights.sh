@@ -5,6 +5,9 @@
 #   bash autodl/weights.sh --verify        verify only
 #   bash autodl/weights.sh --backup        verify, then copy the snapshots to the file storage
 #   bash autodl/weights.sh --restore       copy them back from the file storage, then verify
+#   bash autodl/weights.sh --link MODEL    point the cache at the file storage's copy instead of copying
+#                                          it (when the data disk has no room: a model is read once per
+#                                          process, at load time), then verify
 # HF_ENDPOINT may name a mirror; the hashes, not the host, decide what is accepted.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -15,7 +18,7 @@ STORE=${STORE:-/root/autodl-fs/miniserve-weights}
 MANIFEST=${MANIFEST:-$HERE/weights.sha256}
 HUB=$HF_HOME/hub
 mode=download; models=()
-for a in "$@"; do case $a in --verify|--backup|--restore) mode=${a#--};; *) models+=("$a");; esac; done
+for a in "$@"; do case $a in --verify|--backup|--restore|--link) mode=${a#--};; *) models+=("$a");; esac; done
 [ ${#models[@]} -gt 0 ] || models=(DR-Tulu-8B 0.6B)
 
 snapdir() { echo "$HUB/models--${1//\//--}/snapshots/$2"; }
@@ -53,11 +56,20 @@ backup() {
   off_system_disk "$STORE" || { echo "  $STORE is on the system disk (is the file storage mounted?); not copying"; return 1; }
   mkdir -p "$STORE" && for r in $(repos); do rsync -a "$HUB/models--${r//\//--}" "$STORE/" || return 1; done; du -sh "$STORE"; }
 restore() { mkdir -p "$HUB" && for r in $(repos); do rsync -a "$STORE/models--${r//\//--}" "$HUB/" || return 1; done; }
+link() {
+  mkdir -p "$HUB" && for r in $(repos); do
+    local d=models--${r//\//--}
+    [ -d "$STORE/$d" ] || { echo "  no $STORE/$d"; return 1; }
+    [ -e "$HUB/$d" ] && [ ! -L "$HUB/$d" ] && { echo "  $HUB/$d is a copy already; not replacing it"; return 1; }
+    ln -sfn "$STORE/$d" "$HUB/$d" && echo "  $HUB/$d -> $STORE/$d"
+  done
+}
 
 case $mode in
   download) must "download ${models[*]}" download; must "verify" verify;;
   verify) must "verify" verify;;
   backup) must "verify" verify; must "copy to $STORE" backup;;
   restore) must "copy from $STORE" restore; must "verify" verify;;
+  link) must "link to $STORE" link; must "verify" verify;;
 esac
 finish
