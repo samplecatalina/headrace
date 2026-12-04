@@ -111,7 +111,7 @@ build_one() {
     UV_HTTP_TIMEOUT=300 UV_CONCURRENT_DOWNLOADS=${UV_CONCURRENT_DOWNLOADS:-8} uv pip install -q --python "$dir/bin/python" \
        --no-deps --require-hashes --index-strategy unsafe-best-match --index-url "$m" --allow-insecure-host "$host" \
        --allow-insecure-host "$MIRROR_HOST" ${cu:+--find-links "$TORCH_MIRROR/$cu/"} -r "$DATA/req_$name.main" && break
-    [ "$m" = "${MIRRORS##* }" ] && return 1
+    [ $try -ge $(echo $MIRRORS | wc -w) ] && return 1
   done
   if [ -s "$DATA/req_$name.flashinfer" ]; then
     echo "  $name: FlashInfer's JIT cache from flashinfer.ai/whl/${cu:-cu128}"
