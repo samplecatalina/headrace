@@ -31,6 +31,7 @@ REF=$HERE/ref
 ENVS=${ENVS:-/opt/envs}
 ROOT=${ENVS_ROOT:-$DATA/envs}
 STORE=${STORE:-/root/autodl-fs/miniserve-envs}
+GHPROXY=${GHPROXY:-https://gh-proxy.com/}   # a GitHub file proxy, for when GitHub itself is too slow
 WHEELS=${WHEELS:-$DATA/wheels}   # large wheels fetched ahead (autodl/fetch_github.sh)
 # uv's cache sits on the data disk next to the environments, and the environments are hardlinked
 # from it rather than copied: a copy would need twice the room (sglang's environment alone is
@@ -135,14 +136,23 @@ build_one() {
     minisgl-9a91cfa) checkout "$MINISGL_REPO" "$MINISGL_COMMIT" "$src/mini-sglang" && \
                      uv pip install -q --python "$dir/bin/python" --no-deps -e "$src/mini-sglang" || return 1;;
   esac
-  rm -rf "$UV_CACHE"
   du -sh "$dir"
 }
 checkout() {  # checkout URL COMMIT DIR
-  turbo
-  if [ -d "$3/.git" ]; then git -C "$3" fetch -q origin; else git clone -q "$1" "$3"; fi
-  local rc=$?; noturbo; [ $rc = 0 ] || return 1
-  git -C "$3" checkout -q "$2" && echo "  $(basename "$3") at $(git -C "$3" rev-parse --short HEAD)"
+  # Only the one commit (a full clone of sglang broke off through the platform's proxy), straight
+  # from GitHub first and then through GHPROXY. The commit id is the content's hash, so the
+  # checkout is the pinned source whichever way it came.
+  mkdir -p "$3" && git -C "$3" init -q || return 1
+  local base
+  for base in "" "$GHPROXY"; do
+    [ -z "$base" ] && turbo
+    git -C "$3" fetch -q --depth 1 "$base$1" "$2"; local rc=$?
+    noturbo
+    [ $rc = 0 ] && git -C "$3" checkout -q --force FETCH_HEAD && [ "$(git -C "$3" rev-parse HEAD)" = "$2" ] \
+      && { echo "  $(basename "$3") at $(git -C "$3" rev-parse --short HEAD)${base:+ (through $base)}"; return 0; }
+    echo "  fetching $2 from $base$1 failed"
+  done
+  return 1
 }
 
 LIST_PY='
@@ -177,6 +187,9 @@ case $mode in
       step "$n: CUDA toolkit" toolkit "$n"
       step "$n: build" build_one "$n" && step "$n: check" check_one "$n"
     done
+    # uv's cache goes only once everything asked for is built: a failed environment rebuilds
+    # from it instead of downloading again.
+    if [ ${#FAILED[@]} -eq 0 ]; then rm -rf "$UV_CACHE"; else echo "  keeping $UV_CACHE for the next attempt"; fi
     df -h / "$DATA" | sed 's/^/  /';;
   check) for n in "${names[@]}"; do step "$n: check" check_one "$n"; done;;
   backup) for n in "${names[@]}"; do must "$n: check" check_one "$n"; done; must "pack into $STORE" backup;;
