@@ -28,8 +28,8 @@ LOGS=${LOGS:-$DATA/logs}
 STORE=${STORE:-/root/autodl-fs/m9_results} GRACE_S=${GRACE_S:-360} SELFSTOP=${SELFSTOP:-}
 export MINISERVE_INSTANCE=${MINISERVE_INSTANCE:-$(cat "$DATA/INSTANCE_ID" 2>/dev/null || hostname)}
 export NSYS_NVTX_PROFILER_REGISTER_ONLY=0
-mkdir -p "$LOGS" "$REPO/$RESULTS" "$REPO/$PROF"
 cd "$REPO"
+mkdir -p "$LOGS" "$RESULTS" "$PROF"   # relative to the repository, or absolute (a rehearsal outside results/)
 
 # ---------------------------------------------------------------- environments
 ref_get() { sed -n "s/^$2=//p" "$REF/$1.meta"; }          # ref_get NAME KEY
