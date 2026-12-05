@@ -31,6 +31,7 @@ REF=$HERE/ref
 ENVS=${ENVS:-/opt/envs}
 ROOT=${ENVS_ROOT:-$DATA/envs}
 STORE=${STORE:-/root/autodl-fs/miniserve-envs}
+WHEELS=${WHEELS:-$DATA/wheels}   # large wheels fetched ahead (autodl/fetch_github.sh)
 # uv's cache sits on the data disk next to the environments, and the environments are hardlinked
 # from it rather than copied: a copy would need twice the room (sglang's environment alone is
 # 20 GB on a 50 GB disk). Removing the cache afterwards leaves the environments whole.
@@ -114,10 +115,18 @@ build_one() {
     [ $try -ge $(echo $MIRRORS | wc -w) ] && return 1
   done
   if [ -s "$DATA/req_$name.flashinfer" ]; then
-    echo "  $name: FlashInfer's JIT cache from flashinfer.ai/whl/${cu:-cu128}"
-    turbo; UV_HTTP_TIMEOUT=600 uv pip install -q --python "$dir/bin/python" --no-deps --require-hashes --no-index \
-        --find-links "https://flashinfer.ai/whl/${cu:-cu128}/flashinfer-jit-cache/" -r "$DATA/req_$name.flashinfer"
-    local rc=$?; noturbo; [ $rc = 0 ] || return 1
+    # 7 GB from a GitHub release: through the platform's proxy about 70 KB/s, so fetch it first
+    # with autodl/fetch_github.sh into $WHEELS; the hashes are the same check either way.
+    if ls "$WHEELS"/flashinfer_jit_cache-*.whl >/dev/null 2>&1; then
+      echo "  $name: FlashInfer's JIT cache from $WHEELS"
+      uv pip install -q --python "$dir/bin/python" --no-deps --require-hashes --no-index \
+          --find-links "$WHEELS" -r "$DATA/req_$name.flashinfer" || return 1
+    else
+      echo "  $name: FlashInfer's JIT cache from flashinfer.ai/whl/${cu:-cu128} (slow; see autodl/fetch_github.sh)"
+      turbo; UV_HTTP_TIMEOUT=600 uv pip install -q --python "$dir/bin/python" --no-deps --require-hashes --no-index \
+          --find-links "https://flashinfer.ai/whl/${cu:-cu128}/flashinfer-jit-cache/" -r "$DATA/req_$name.flashinfer"
+      local rc=$?; noturbo; [ $rc = 0 ] || return 1
+    fi
   fi
   mkdir -p "$src"
   case $name in
