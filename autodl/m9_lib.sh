@@ -49,9 +49,11 @@ print("\n".join(sorted({norm(d.metadata["Name"]) + "==" + d.version for d in m.d
 env_check() {
   local name=$1 py=$ENVS/$1/bin/python d
   [ -x "$py" ] || { echo "  no environment $ENVS/$name (bash autodl/venvs.sh)"; return 1; }
-  d=$(diff <(grep -v '^#' "$REF/$name.packages") <("$py" -c "$LIST_PY")) || {
+  # Less the distributions autodl/ref/NAME.exclude lists, with reasons, as deliberately not installed.
+  local ex; ex=$(grep -v '^#' "$REF/$name.exclude" 2>/dev/null | awk 'NF {print $1}' | paste -sd'|')
+  d=$(diff <(grep -v '^#' "$REF/$name.packages" | grep -vE "^(${ex:-^$})==") <("$py" -c "$LIST_PY")) || {
     echo "  $name differs from its image's package list ($REF/$name.packages; < image, > here):"; echo "$d" | sed 's/^/    /'; return 1; }
-  echo "  $name: $(wc -l < "$REF/$name.packages") packages, identical to the image's"
+  echo "  $name: $(wc -l < "$REF/$name.packages") packages, identical to the image's ($(echo "${ex}" | awk -F'|' 'NF {print NF}') excluded)"
 }
 # ms_check: this engine's environment is still the lock file's.
 ms_check() {
