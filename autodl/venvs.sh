@@ -131,14 +131,16 @@ build_one() {
   fi
   mkdir -p "$src"
   case $name in
-    sglang-v0.5.10) checkout "$SGLANG_REPO" "$SGLANG_COMMIT" "$src/sglang" && \
+    sglang-v0.5.10) checkout "$SGLANG_REPO" "$SGLANG_COMMIT" "$src/sglang" v0.5.10 && \
                     uv pip install -q --python "$dir/bin/python" --no-deps -e "$src/sglang/python" || return 1;;
     minisgl-9a91cfa) checkout "$MINISGL_REPO" "$MINISGL_COMMIT" "$src/mini-sglang" && \
                      uv pip install -q --python "$dir/bin/python" --no-deps -e "$src/mini-sglang" || return 1;;
   esac
   du -sh "$dir"
 }
-checkout() {  # checkout URL COMMIT DIR
+checkout() {  # checkout URL COMMIT DIR [TAG]
+  # TAG, when the build computes its version from it (setuptools-scm): fetched as well, so the
+  # version is the one the image recorded rather than 0.0.0.devN.
   # Only the one commit (a full clone of sglang broke off through the platform's proxy), straight
   # from GitHub first and then through GHPROXY. The commit id is the content's hash, so the
   # checkout is the pinned source whichever way it came.
@@ -146,7 +148,7 @@ checkout() {  # checkout URL COMMIT DIR
   local base
   for base in "" "$GHPROXY"; do
     [ -z "$base" ] && turbo
-    git -C "$3" fetch -q --depth 1 "$base$1" "$2"; local rc=$?
+    git -C "$3" fetch -q --depth 1 "$base$1" "$2" ${4:+"refs/tags/$4:refs/tags/$4"}; local rc=$?
     noturbo
     [ $rc = 0 ] && git -C "$3" checkout -q --force FETCH_HEAD && [ "$(git -C "$3" rev-parse HEAD)" = "$2" ] \
       && { echo "  $(basename "$3") at $(git -C "$3" rev-parse --short HEAD)${base:+ (through $base)}"; return 0; }
