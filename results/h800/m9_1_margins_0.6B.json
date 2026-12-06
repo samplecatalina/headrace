@@ -1,0 +1,240 @@
+{
+ "device": "NVIDIA H800 PCIe",
+ "torch": "2.9.1+cu128",
+ "git_commit": "76e5aaf",
+ "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+ "fused_ops": false,
+ "spec_draft": null,
+ "spec_gamma": null,
+ "attn_workspace_mb": null,
+ "prompts": 32,
+ "new_tokens": 128,
+ "reference_top2_gap": {
+  "positions": 3626,
+  "n_le_0.125": 215,
+  "n_le_0.5": 633,
+  "n_le_1": 1091,
+  "n_le_1.5": 1446,
+  "n_le_2": 1706
+ },
+ "modes": {
+  "alone": {
+   "tokens": 3672,
+   "sequences_diverged": "21/32",
+   "max_margin": 0.25,
+   "n_gt_0": 27,
+   "n_gt_0_25": 0,
+   "n_gt_0_5": 0,
+   "nonzero_margins": {
+    "0.0625": 1,
+    "0.125": 25,
+    "0.25": 1
+   },
+   "acceptance": null,
+   "worst": [
+    {
+     "margin": 0.25,
+     "prompt": "explain:jazz music",
+     "pos": 37,
+     "diverged_at": 37,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.125,
+     "prompt": "short_en",
+     "pos": 5,
+     "diverged_at": 5,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.125,
+     "prompt": "zh",
+     "pos": 4,
+     "diverged_at": 4,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.125,
+     "prompt": "zh",
+     "pos": 31,
+     "diverged_at": 4,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.125,
+     "prompt": "zh",
+     "pos": 75,
+     "diverged_at": 4,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.125,
+     "prompt": "explain:photosynthesis",
+     "pos": 107,
+     "diverged_at": 99,
+     "gap_at_divergence": 0.0
+    },
+    {
+     "margin": 0.125,
+     "prompt": "explain:binary search",
+     "pos": 20,
+     "diverged_at": 20,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.125,
+     "prompt": "explain:binary search",
+     "pos": 38,
+     "diverged_at": 20,
+     "gap_at_divergence": 0.125
+    }
+   ]
+  },
+  "all_at_once": {
+   "tokens": 3599,
+   "sequences_diverged": "21/32",
+   "max_margin": 0.25,
+   "n_gt_0": 19,
+   "n_gt_0_25": 0,
+   "n_gt_0_5": 0,
+   "nonzero_margins": {
+    "0.125": 18,
+    "0.25": 1
+   },
+   "acceptance": null,
+   "worst": [
+    {
+     "margin": 0.25,
+     "prompt": "long_gen",
+     "pos": 74,
+     "diverged_at": 74,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.125,
+     "prompt": "short_en",
+     "pos": 5,
+     "diverged_at": 5,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.125,
+     "prompt": "long_en",
+     "pos": 89,
+     "diverged_at": 17,
+     "gap_at_divergence": 0.0
+    },
+    {
+     "margin": 0.125,
+     "prompt": "long_en",
+     "pos": 94,
+     "diverged_at": 17,
+     "gap_at_divergence": 0.0
+    },
+    {
+     "margin": 0.125,
+     "prompt": "zh",
+     "pos": 4,
+     "diverged_at": 4,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.125,
+     "prompt": "zh",
+     "pos": 31,
+     "diverged_at": 4,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.125,
+     "prompt": "facts:photosynthesis",
+     "pos": 16,
+     "diverged_at": 16,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.125,
+     "prompt": "explain:the French Revolution",
+     "pos": 11,
+     "diverged_at": 11,
+     "gap_at_divergence": 0.125
+    }
+   ]
+  },
+  "staggered": {
+   "tokens": 3650,
+   "sequences_diverged": "24/32",
+   "max_margin": 0.25,
+   "n_gt_0": 22,
+   "n_gt_0_25": 0,
+   "n_gt_0_5": 0,
+   "nonzero_margins": {
+    "0.125": 19,
+    "0.25": 3
+   },
+   "acceptance": null,
+   "worst": [
+    {
+     "margin": 0.25,
+     "prompt": "code",
+     "pos": 77,
+     "diverged_at": 77,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "explain:photosynthesis",
+     "pos": 29,
+     "diverged_at": 29,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "explain:binary search",
+     "pos": 52,
+     "diverged_at": 31,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.125,
+     "prompt": "chat",
+     "pos": 17,
+     "diverged_at": 17,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.125,
+     "prompt": "long_gen",
+     "pos": 41,
+     "diverged_at": 41,
+     "gap_at_divergence": 0.0
+    },
+    {
+     "margin": 0.125,
+     "prompt": "explain:photosynthesis",
+     "pos": 41,
+     "diverged_at": 29,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.125,
+     "prompt": "explain:binary search",
+     "pos": 31,
+     "diverged_at": 31,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.125,
+     "prompt": "explain:binary search",
+     "pos": 43,
+     "diverged_at": 31,
+     "gap_at_divergence": 0.125
+    }
+   ]
+  }
+ },
+ "max_margin": 0.25,
+ "eps_rule": "max(0.5, 2 x max_margin)",
+ "eps_by_rule": 0.5,
+ "seconds": 246
+}

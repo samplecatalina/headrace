@@ -1,0 +1,239 @@
+{
+ "device": "NVIDIA H800 PCIe",
+ "torch": "2.9.1+cu128",
+ "git_commit": "76e5aaf",
+ "model": "Qwen/Qwen3-8B@b968826d9c46dd6066d109eabc6255188de91218",
+ "fused_ops": false,
+ "spec_draft": null,
+ "spec_gamma": null,
+ "attn_workspace_mb": 512,
+ "prompts": 32,
+ "new_tokens": 128,
+ "reference_top2_gap": {
+  "positions": 4085,
+  "n_le_0.125": 91,
+  "n_le_0.5": 391,
+  "n_le_1": 693,
+  "n_le_1.5": 956,
+  "n_le_2": 1170
+ },
+ "modes": {
+  "alone": {
+   "tokens": 4065,
+   "sequences_diverged": "17/32",
+   "max_margin": 0.25,
+   "n_gt_0": 13,
+   "n_gt_0_25": 0,
+   "n_gt_0_5": 0,
+   "nonzero_margins": {
+    "0.125": 2,
+    "0.25": 11
+   },
+   "acceptance": null,
+   "worst": [
+    {
+     "margin": 0.25,
+     "prompt": "explain:the French Revolution",
+     "pos": 25,
+     "diverged_at": 25,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "explain:binary search",
+     "pos": 107,
+     "diverged_at": 107,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "explain:black holes",
+     "pos": 110,
+     "diverged_at": 110,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "facts:the stock market",
+     "pos": 0,
+     "diverged_at": 0,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "explain:the Roman Empire",
+     "pos": 35,
+     "diverged_at": 35,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "facts:the Roman Empire",
+     "pos": 123,
+     "diverged_at": 102,
+     "gap_at_divergence": 0.0
+    },
+    {
+     "margin": 0.25,
+     "prompt": "facts:neural networks",
+     "pos": 5,
+     "diverged_at": 5,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "facts:neural networks",
+     "pos": 60,
+     "diverged_at": 5,
+     "gap_at_divergence": 0.25
+    }
+   ]
+  },
+  "all_at_once": {
+   "tokens": 4085,
+   "sequences_diverged": "19/32",
+   "max_margin": 0.25,
+   "n_gt_0": 14,
+   "n_gt_0_25": 0,
+   "n_gt_0_5": 0,
+   "nonzero_margins": {
+    "0.125": 2,
+    "0.25": 12
+   },
+   "acceptance": null,
+   "worst": [
+    {
+     "margin": 0.25,
+     "prompt": "explain:photosynthesis",
+     "pos": 47,
+     "diverged_at": 25,
+     "gap_at_divergence": 0.125
+    },
+    {
+     "margin": 0.25,
+     "prompt": "explain:the French Revolution",
+     "pos": 25,
+     "diverged_at": 25,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "explain:the French Revolution",
+     "pos": 41,
+     "diverged_at": 25,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "facts:binary search",
+     "pos": 126,
+     "diverged_at": 126,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "explain:black holes",
+     "pos": 110,
+     "diverged_at": 110,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "facts:the Roman Empire",
+     "pos": 123,
+     "diverged_at": 102,
+     "gap_at_divergence": 0.0
+    },
+    {
+     "margin": 0.25,
+     "prompt": "facts:neural networks",
+     "pos": 14,
+     "diverged_at": 14,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "facts:neural networks",
+     "pos": 62,
+     "diverged_at": 14,
+     "gap_at_divergence": 0.25
+    }
+   ]
+  },
+  "staggered": {
+   "tokens": 4071,
+   "sequences_diverged": "21/32",
+   "max_margin": 0.25,
+   "n_gt_0": 14,
+   "n_gt_0_25": 0,
+   "n_gt_0_5": 0,
+   "nonzero_margins": {
+    "0.125": 4,
+    "0.25": 10
+   },
+   "acceptance": null,
+   "worst": [
+    {
+     "margin": 0.25,
+     "prompt": "facts:binary search",
+     "pos": 126,
+     "diverged_at": 126,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "explain:black holes",
+     "pos": 110,
+     "diverged_at": 110,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "facts:the stock market",
+     "pos": 0,
+     "diverged_at": 0,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "facts:the Roman Empire",
+     "pos": 36,
+     "diverged_at": 29,
+     "gap_at_divergence": 0.0
+    },
+    {
+     "margin": 0.25,
+     "prompt": "facts:neural networks",
+     "pos": 5,
+     "diverged_at": 5,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "facts:jazz music",
+     "pos": 77,
+     "diverged_at": 0,
+     "gap_at_divergence": 0.0
+    },
+    {
+     "margin": 0.25,
+     "prompt": "explain:the immune system",
+     "pos": 74,
+     "diverged_at": 74,
+     "gap_at_divergence": 0.25
+    },
+    {
+     "margin": 0.25,
+     "prompt": "explain:the immune system",
+     "pos": 104,
+     "diverged_at": 74,
+     "gap_at_divergence": 0.25
+    }
+   ]
+  }
+ },
+ "max_margin": 0.25,
+ "eps_rule": "max(0.5, 2 x max_margin)",
+ "eps_by_rule": 0.5,
+ "seconds": 399
+}
