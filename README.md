@@ -12,11 +12,12 @@ Written from [mini-sglang](https://github.com/sgl-project/mini-sglang) (pinned a
 
 ## Status
 
-M0–M7 are complete (tags `v1.0`, `v1.1-m6`, `v1.2-m7`).
+M0–M8 are complete (tags `v1.0`, `v1.1-m6`, `v1.2-m7`, `v1.3-m8`).
 
 - **Implemented and ablated**: continuous batching over a paged KV cache (16-token blocks), admission against a block budget with preemption, radix prefix cache, chunked prefill mixed with decode, decode CUDA Graphs, one-step-lag overlap scheduling, three scheduling policies, GPU-side sampling, an OpenAI-compatible server with streaming; a C++ core for block accounting, block-table packing and the prefix tree; two-model speculative decoding with greedy verification.
 - **Implemented, not the default**: the fused operators (`--fused-ops`): FlashInfer's RMSNorm, fused residual-add + RMSNorm, rotary embedding and SiLU-and-multiply, with Q/K/V and gate/up each one GEMM — the operators the blueprint uses. They are faster on every workload measured (below) and pass the correctness anchor within its tolerance; they stay off by default so that the default path is the one bitwise equal to transformers. The C++ core is selected with `--block-backend cpp`. It shortens the host path on both GPUs tested but changes nothing end to end in the default configuration; it is 8.6% faster with cache-aware admission under eviction pressure on the L40S node (below). The Python reference stays the default.
 - **Designed, not implemented**: rejection sampling for speculative decoding at temperature > 0 (only greedy verification exists); speculative decoding in the HTTP server (it runs through the engine-level harness).
+- **Workload study**: a deep-research agent (DR-Tulu-8B) recorded against the server and replayed on an H800 — how much of its context the prefix cache keeps across tool calls as the pool fills, what its first tokens wait for, and which of its text a small draft model gets accepted on: `docs/agent-workload.md`.
 - **Open work**: listed at the end of `docs/design.md`.
 
 ## Results

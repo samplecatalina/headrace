@@ -334,3 +334,41 @@ Two jobs on the same node type (Xeon 6740E host). The anchor ran first in each: 
 | The serving caliber (genai-bench, 1024-token prompts, 256 output tokens) follows the offline gain; three servers rotated in one job. | Concurrency 1 / 32 / 256: +60 / +20 / +25%; 1.00 / 1.08 / 1.27 of sglang. | **+59 / +22 / +13%**; **0.956 / 1.044 / 1.121** of sglang (reference operators 0.600 / 0.859 / 0.989). TTFT p50 falls at 1 and 256 (32.7 → 17.0 ms, 278 → 240 ms) but **rises at 32** (119 → 229 ms, sglang 259). | Concurrency 256 is short for the same reason as the offline cap 128. The rise in TTFT at 32 is not explained yet: the sustained batch also drops (30.7 → 27.3). The first run of this job measured nothing for this engine: on the shared node a fixed port was already served by another process, which answered the readiness probe; each start now takes a free port and readiness requires the answering server to identify itself. | `results/l40s/m7_3_serving.csv` (rerun rows, from `20260930T12`) |
 
 The fused path stays behind a switch: the reference path remains the default and the anchor.
+
+## M8 — A deep-research agent's workload: prefix reuse, time to first token, draft acceptance by label
+
+DR-Tulu-8B's research agent was recorded against this engine's server on an H800 PCIe (102 trajectories, 537 calls) and replayed offline with its tool-time gaps, against a chat control at the same pressure; then two-model speculative decoding (Qwen3-0.6B draft) on the same trace with acceptance split by what the agent was writing. Method, figures and limits: `agent-workload.md`. Every cell ran three rounds; the readings are medians over rounds from `bench/m8_readout.py`. Timelines were taken afterwards for every question the rows could not answer. This applies a standard engine to a new workload; nothing in the engine changed.
+
+### Prefix reuse and time to first token
+
+ρ = trajectories in flight × mean prompt (4,618 tokens) / pool; *survival* = share of the previous call's cache the next call still finds.
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| While the contexts in flight fit the pool, the cache keeps them across tool calls. | ρ ≤ 0.46: survival ≥ 0.95; ρ 0.58: ≥ 0.85. | 1.000 / 1.000 / 0.998 at ρ 0.12 / 0.46 / 0.58; the live recording 0.995. | As predicted. | `results/h800/m8_5_{a4,a3,a8}.calls.csv` |
+| Past the knee, contexts are lost whole. | ρ 0.92: mean 0.3–0.7, ≥ 60% of calls at 0 or 1; ρ 1.85: ≤ 0.2. | 0.874 (74.4% at 0 or 1); **0.607** (16 agents) and 0.537 (64 agents, ρ 1.94); 70.5% of calls keep 0.1–0.9. | The knee is later, and under pressure contexts are trimmed, not dropped — consistent with least-recently-used eviction of tree leaves cutting a long context from its newest blocks (the order was not logged). | `m8_5_{a2,a1,a5}.calls.csv` |
+| Longer gaps lose more, and gap turnover (tokens written meanwhile / pool) is the variable. | No gap ≥ 0.9; gaps ×4 0.1–0.5 and ≥ 0.1 below ×1. | No gap **0.791**; ×4 **0.895** (×1: 0.874); per turnover bin ×1 and ×4 within 0.093. | Both halves wrong. With no gap every trajectory is active at once and calls queue for admission; a queued call's context is unpinned. Calls admitted within 50 ms keep 1.000, those that waited ≥ 0.5 s 0.49. Turnover is right for the gap and blind to the queue. | `m8_5_{a6,a7}.calls.csv` (`admit_wait_ms`) |
+| Chat, with shorter gaps, keeps more than agents at the same ρ. | At ρ 0.46 ≥ 0.95; at 1.85 ≥ 0.15 above the agents. | 0.957; **0.025**, 0.58 below. | Reversed. 119 conversations write as much per gap as 16 agents (turnover 0.516 against 0.514), and a short chat context goes in one eviction. | `m8_5_{c2,c1}.calls.csv` |
+| With the cache, the first token waits for the tool output's prefill; without it, for the whole context; under pressure, for admission. | Cache on, large pool: 100–300 ms, flat; off: 0.3–0.8 s, growing; ρ 1.85: 0.5–5 s, mostly waiting. | 106 ms, flat in the call index; off 351 ms, 215 → 812 ms from the second to the ninth call; ρ 1.85: **306 ms** median, 62.5 s at p95, waiting 97% of the total. | The 40k pool's median hides the queue, which falls on few calls; with 64 agents at the same ρ the median is 2.59 s. Pressure sets survival; requests in flight set the wait. | `m8_5_{b2,a1,a5}.calls.csv` |
+| Preemption is a small part of recomputed prefill. | < 10% in every cell. | ≤ 9.96% in agent cells with the cache on; chat under pressure 25.5%, cache off under pressure 13.1%. | Holds only for agents with the cache. | `m8_5_*.calls.csv` |
+
+### Draft acceptance by label
+
+γ = 4 unless stated; positions past the agent's own output (a fixed-length replay generates them) are left out.
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| The draft is accepted on copied text and formats, not on reasoning. | Copied ≥ 0.55, citations 0.3–0.6, tool calls 0.25–0.5, answer 0.15–0.35, reasoning 0.15–0.30; overall 0.20–0.35. | Copied **0.822**, citations 0.410, tool calls **0.671**, answer 0.268, reasoning 0.260; overall 0.344. | Tool calls higher: their syntax is fixed. Reasoning and answer are 56% of the output, so the total (0.344) is close to MT-Bench's (0.336) and hides the split. | `results/h800/m8_6_s12.spec.csv`, `m8_6_s3.csv` |
+| A shorter γ accepts a little more. | γ = 2 above γ = 4 by 0.02–0.10. | **0.153** higher. | Chain dilution, not a weaker draft: a position is accepted only after all earlier ones, and the per-position rate is the same in both arms (0.665 / 0.663; per label within 0.013), predicting tokens per round to 0.003. | `m8_6_s12.spec.csv` |
+| Low acceptance is the draft's weakness, not the target's unpredictability. | Self-speculation 0.94–0.99. | 0.971; reasoning 0.965, answer 0.959. | As predicted. | `m8_6_s4.spec.csv` |
+
+### Timelines
+
+Nine Nsight Systems windows on the measured cells (`profiling/h800/m8_8_*`), read for shape. GPU counters were not readable on the host, so kernel durations only.
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| While requests queue for admission the GPU stays busy: the queue is pool capacity. | ≥ 90%, waiting and not waiting within 5 points; chat ≥ 85%. | 99.4–99.7% in the agent cells; 99.6% with requests waiting, 99.3% without; chat 98.0%. Eviction and preemption take ≤ 0.09% of the window. | As predicted. | `m8_8_{a1,a3,a5,c1}.nsys-rep` |
+| A batch-4 decode step of the 8B model (about 16 ms) is mostly weight streaming; the elementwise kernels take 10–18%. | GEMM 9.5–11.5 ms; attention 15–28%; other 10–18%; ~2,000 kernels. | GEMM **8.70 ms** (about 94% of copy bandwidth over the streamed weights), attention 1.75 ms (12%), about 1,850 small elementwise and reduction kernels **3.84 ms (27%)**; 2,174 kernels. | The prediction scaled the L40S's split (other 10.5%, 2.89 ms on Qwen3-8B). The small kernels did not speed up on the faster GPU while the GEMMs did, so their share rose from 10.5% to 27%. These runs used the reference operators. | `m8_8_a1n.nsys-rep`; `profiling/l40s/m6_4_ours_8B_decode8_nodes.nsys-rep` |
+| A speculative round costs more on the agent trace because of its longer context, mostly in the draft. | ≥ 60% of the difference is attention, half of it in the draft. | 56.3 against 37.5 ms per round (MT-Bench); 99.7% of the GPU difference is attention, 73% of it in the draft; GEMM and elementwise time per round equal within 0.06 ms. γ = 2 outran γ = 4 on the agent trace (349 against 306 tokens/s). | As predicted. Speculation against plain decoding on this workload was not measured. | `m8_8_{s12n,s3n}.nsys-rep`; `results/h800/m8_6_{s12,s3}.csv` |
+| In the tail of a run with gaps ×4, the GPU is busy 25–55% of a minute. | 25–55%. | **1.8%**: one call's last second, then the engine empty. | The window was placed from a wrong reconstruction of the replay timeline (trajectories taken in completion order, each gap attached to the wrong call). Rebuilt with the replay's own rules, the reconstruction matches both runs' spans to the millisecond and puts exactly one second of work in that minute. The measurement stands; the single-request decode steps in it are busy 99.4%. | `m8_8_a7tail.nsys-rep`, `m8_8_a7tail_rows.calls.csv` |
