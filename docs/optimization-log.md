@@ -372,3 +372,65 @@ Nine Nsight Systems windows on the measured cells (`profiling/h800/m8_8_*`), rea
 | A batch-4 decode step of the 8B model (about 16 ms) is mostly weight streaming; the elementwise kernels take 10–18%. | GEMM 9.5–11.5 ms; attention 15–28%; other 10–18%; ~2,000 kernels. | GEMM **8.70 ms** (about 94% of copy bandwidth over the streamed weights), attention 1.75 ms (12%), about 1,850 small elementwise and reduction kernels **3.84 ms (27%)**; 2,174 kernels. | The prediction scaled the L40S's split (other 10.5%, 2.89 ms on Qwen3-8B). The small kernels did not speed up on the faster GPU while the GEMMs did, so their share rose from 10.5% to 27%. These runs used the reference operators. | `m8_8_a1n.nsys-rep`; `profiling/l40s/m6_4_ours_8B_decode8_nodes.nsys-rep` |
 | A speculative round costs more on the agent trace because of its longer context, mostly in the draft. | ≥ 60% of the difference is attention, half of it in the draft. | 56.3 against 37.5 ms per round (MT-Bench); 99.7% of the GPU difference is attention, 73% of it in the draft; GEMM and elementwise time per round equal within 0.06 ms. γ = 2 outran γ = 4 on the agent trace (349 against 306 tokens/s). | As predicted. Speculation against plain decoding on this workload was not measured. | `m8_8_{s12n,s3n}.nsys-rep`; `results/h800/m8_6_{s12,s3}.csv` |
 | In the tail of a run with gaps ×4, the GPU is busy 25–55% of a minute. | 25–55%. | **1.8%**: one call's last second, then the engine empty. | The window was placed from a wrong reconstruction of the replay timeline (trajectories taken in completion order, each gap attached to the wrong call). Rebuilt with the replay's own rules, the reconstruction matches both runs' spans to the millisecond and puts exactly one second of work in that minute. The measurement stands; the single-request decode steps in it are busy 99.4%. | `m8_8_a7tail.nsys-rep`, `m8_8_a7tail_rows.calls.csv` |
+
+## M9 — Re-measurement on an H800 PCIe: the same workloads, one instance, one boot
+
+The five comparisons previously measured on the L40S and the development GPU were re-run on an H800 PCIe (80 GB, Hopper) with unchanged workloads, so each number can be read next to its earlier-platform counterpart. All five ran on one rented instance in one boot. Each arm ran at least five rounds, alternating, and the correctness anchors ran first in the same boot: fused operators, both bookkeeping backends, and fused speculative decoding on Qwen3-8B with a per-model tolerance of 1.0. sglang 0.5.10, mini-sglang at `9a91cfa` and genai-bench each ran in a virtual environment whose package list matched the package list of that tool's reference image. Every prediction was committed before the instance was started.
+
+Two facts about the platform explain most of the misses:
+- **Bandwidth went up, the SM clock went down.** The H800 PCIe has 2.82× the L40S's memory bandwidth, but its SM clock is capped at 1,755 MHz, against about 2,460–2,520 MHz on the L40S. Paths held up by many small kernels barely got faster.
+- **Python ran slower, native code ran faster.** On this instance, Python code ran 1.6–1.8× slower than on the L40S node, while native code ran about 1.5× faster (from the step-by-step host timing in the C++ core section). Whatever hides or removes Python host time therefore gained more here.
+
+### Serving against sglang (genai-bench, 1,024-token prompts, 256 output tokens)
+
+Ratios are this engine's 5-round median over sglang's (FlashInfer backend, as on the L40S). A *tie* is declared, by a rule fixed before the run, when the paired per-round ratios straddle 1.0 and the median is within 2% of it.
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| On a GPU with 2.8× the bandwidth, the host and fixed-latency costs that a 47.8 ms L40S step hid become visible, so both ratios drop, most at low concurrency. | Reference operators 0.45 / 0.75 / 0.91 of sglang at concurrency 1 / 32 / 256; fused 0.80 / 0.97 / 1.07. | Reference **0.408 / 0.659 / 1.024**; fused **0.888 / 1.007 (tie) / 1.294**. Against sglang's own default backend (fa3) at 256: 1.010 (tie) and 1.276. | Right at 1 and 32. At 256 the ratio rose instead of falling (see the third row). | `results/h800/m9_2_serving.csv` |
+| At concurrency 1 a decode step is mostly fixed latency, which does not shrink on the H800. | TPOT p50 2.7 / 1.5 / 1.2 ms (reference / fused / sglang). | **4.724 / 2.134 / 1.872 ms**. The reference path is slower than on the L40S (4.18 ms). | The fixed latency grew with the lower clock. A reference decode step launches about 1,640 kernels, a fused one about 430; at batch 32 they take 6.09 and 3.31 ms of GPU time per step. The host path takes 0.56 ms per step at batch 32, so the step is not host-bound. | `profiling/h800/m9_2_decode32_fused_{off,on}.nsys-rep`; `results/h800/m9_4_host_breakdown_python.json` |
+| At 256 both engines speed up roughly with bandwidth, sglang a little more because its host overhead is smaller. | Throughput over the L40S: this engine 2.0–2.6×, sglang 2.2–2.8×. | Reference 1.99×, fused 2.22×. sglang **1.91×**, although its TPOT fell 2.33×. | sglang's time to first token hardly fell (1,990 → 1,678 ms), so its share of a request's time rose from 12.5% to 21.9%. sglang runs prefill as separate batches (`enable_mixed_chunk` is off by default), which pauses all decoding; this engine mixes prefill into decode steps. sglang's decode log shows no queued requests, so the wait is not in its scheduler queue. Where the time goes is not resolved. | `m9_2_serving.csv`; the sidecars' `fairness.server_engine` |
+| Time to first token scales with the step time. | At 256: this engine about 110 ms, sglang about 700 ms. | **276 / 170 / 1,678 ms** (reference / fused / sglang). At concurrency 32 all three fall between 210 and 264 ms. | Neither engine's first-token latency follows the GPU; host, scheduling and the client set it. The shared 210–264 ms at concurrency 32 is not explained; the same question is open on the L40S. | `m9_2_serving.csv` |
+
+### Feature ablations
+
+The configuration copies the L40S ablation runs: pool 345,264, prefill budget 8,192, chunk 2,048, reference operators. The L40S rows come from an older revision and have one run per arm, so the change between platforms also contains host-path changes made since.
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| CUDA Graphs save host launch time. On the L40S a 60 ms step at 256 hid it (+0.9%); with steps about 2.8× shorter it shows. | +115% / +15% at concurrency 32 / 256; TPOT at 32 with / without graphs 8.5 / 18.5 ms. | **+108.5% / +11.0%**; TPOT 8.455 / 17.943 ms. | As predicted. At 256 the step with graphs is 32.7 ms rather than the predicted 23 ms: host time shows there too. | `results/h800/m9_3_cuda_graph.csv` |
+| Overlap's gain is the hidden host time divided by the step time. Host time scales with the CPU, and the 8458P was assumed as fast as the H100 node's 8470. | HTTP +12% / +40%. Engine level, cap 8 / 32 / 128: 0.6B +3 / +5 / +8%, 8B +1.2 / +2 / +3.5%. Hidden host time at cap 32 about 0.2–0.35 ms. | HTTP **+21.4% / +47.3%**. Engine level 0.6B **+4.66 / +7.74 / +14.86%**, 8B +1.78 / +3.17 / +5.43%. Hidden host time at cap 32: **0.470 ms**, against 0.250 on the H100 node and 0.400 on the L40S node. | The gains are larger because the host time is: this instance runs the Python host path more slowly than both cluster nodes (see the C++ core). With overlap off at 256, 15.0 ms of host work per step shows (13.85 on the L40S). | `m9_3_overlap.csv`, `m9_3_overlap_engine.csv`; `results/{h100,l40s}/m5_7_overlap.csv`; `profiling/h800/m9_3_*` |
+| Chunked prefill's gain comes from scheduling and does not depend on the platform. | TTFT −75% / −87%; sustained batch without chunking 31–32 / 100–200. | TTFT **−73.7% / −93.4%**; throughput +11.7% / +19.0%; sustained batch 32.0 / 132.5 without chunking, 30.7 / 247.0 with. | As predicted. | `m9_3_chunked.csv` |
+
+### The C++ core against the Python reference
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| A performance-core host runs the per-step host path 1.3–1.6× faster than the L40S's efficiency core. | Batch 248: Python 2.0 ms, C++ 1.25 ms (ratio about 0.63). | **3.597 / 1.786 ms (0.497)**; L40S 2.894 / 1.890. | Python components are 1.6–1.8× slower than on the L40S node (block-table packing 0.827 → 1.477 ms, scheduling 0.202 → 0.348 ms). Native components are faster (FlashInfer planning 1.204 → 0.775 ms; C++ packing unchanged at 0.055 ms). What is slow on this instance is Python execution, not the core. The interpreter build and the container's CPU allotment were not separated. | `results/{l40s,h800}/*_host_breakdown_{python,cpp}.json` |
+| With the default configuration the host path stays hidden under overlap. | A tie. | **0.9948, a tie** (paired 0.9945–1.0041). | As predicted. Scheduling was identical across backends in every row: steps, hit rate 0.6537, prefill tokens, preemptions. | `results/h800/m9_4_block_backend.csv` |
+| Under eviction pressure the step is host-bound, so the gain is not smaller than on the L40S. | +9% (+3% to +20%). | **+20.76%** (paired +17.5% to +24.4%). L40S under the same two-level median: +8.71%. The per-step difference between backends is 1.79 ms, against about 1.0 ms on the L40S. | Direction right, magnitude double: the Python side is slower here. | `m9_4_radix.csv` |
+| A single eviction is host work, so both backends scale alike. | 0.8 ms → 9 µs (90×). | **1.756 ms → 12.76 µs (138×)**. L40S: 1.209 ms → 13.48 µs (90×). Both are pooled over two repetitions. | The same split as the host path: Python 1.45× slower, C++ slightly faster. | `m9_4_radix_host_{python,cpp}.json` |
+
+### Against mini-sglang (pool pinned at 32,768)
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| The admission advantage is structural. On a faster GPU mini-sglang's small batches shrink less than this engine's large ones, so the ratio does not fall. | Fused on: chat 1.85, chat128 0.95, unique 0.82. Fused off: 1.35 / 0.66 / 0.60. | Fused on: **3.643 / 1.566 / 0.921**. Fused off: 1.824 / 0.780 / 0.480. | chat doubled. Splitting throughput into concurrency (throughput × ITL) times 1/ITL: the concurrency ratio stays about 4 (4.13 → 3.77), which is the admission structure. The ITL changes: this engine 22.23 → 9.50 ms, mini-sglang 9.92 → 9.18 ms. Its small batches are held by kernel latency, and the H800's clock is lower than the development GPU's. | `results/h800/m9_6_bp_*_compare.csv`; `results/rtx4060-laptop/m7_2_bp_*_compare.csv` |
+| Preemptions and recomputed prefill depend only on the workload and the pool. | unique: 81 preemptions, 46,519 prefill tokens; chat: 0 and 10,552. Both as on the development GPU. | Identical. | As predicted. | `m9_6_bp_*_compare.csv` |
+| Fused over unfused gains about as much as on the development GPU. | 1.25–1.45. | **1.92–2.01** (development GPU 1.31–1.34). | The unfused path's ~1,640 kernels per step dominate at 1,755 MHz. Not fusing costs about three times as much here as on the development GPU. | same |
+
+The timed spans are short (about 0.9–1.8 s), and the first of the three timings in each process is about 18% slower. Ratios use medians; computing them over per-process medians instead changes them by at most 1.5%.
+
+### Speculative decoding (Qwen3-8B target, Qwen3-0.6B draft, MT-Bench)
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| Acceptance depends on the two models and the cost ratio of a draft step to a target step stays about 0.12, so the speedup keeps its shape and is slightly lower. | Fused: 2.00× at cap 1 → 1.15× at cap 64. Reference operators: 1.70× → 1.00×. | Fused **1.571× → 1.053×**. Reference **1.223× → 0.873×**, below 1 at caps 32 and 64. | Acceptance did not change: 0.518 at γ = 4 and cap 1 (L40S 0.526). The cost ratio doubled. The target step fell from 21.54 to 9.71 ms (2.22×); the draft, using the 0.6B model's concurrency-1 serving step as a proxy, from 2.63 to 2.13 ms (1.23×). The ratio went from 0.12 to 0.22 (reference 0.18 → 0.38). tokens per round / (1 + γ · ratio) gives 1.63 here and 2.07 on the L40S; measured 1.571 and 2.08. | `results/h800/m9_5_spec_mtbench_{plain,ref,fused}.csv`; `m9_2_serving.csv` |
+| The best γ is 4 or 6 at small caps and 2 or 4 at large caps. | As stated. | Fused: γ = 4 at caps 1–8 and 32, γ = 2 at 16 and 64. Reference: γ = 2 at every cap. | When the draft is relatively expensive, shorter proposals win. | same |
+| Acceptance varies little across caps, as on the L40S. | Within ±0.04. | Largest deviation from the cross-cap median 0.031–0.054 (L40S 0.038–0.069). | Slightly over ±0.04, and no wider than on the L40S. | same |
+
+### Not measured
+
+- Where sglang's time to first token goes at concurrency 256, and the shared 210–264 ms first-token latency at concurrency 32.
+- The draft step inside a speculative round: a serving measurement stands in for it.
+- Whether the slow Python execution comes from the interpreter build or from the instance's CPU allotment.
