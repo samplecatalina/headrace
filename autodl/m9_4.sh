@@ -15,7 +15,9 @@
 #             host timings on evict_big and many_small_big (psc/m6_7_radix.sbatch, arms A and C).
 #
 #   bash autodl/m9_4.sh [blocks] [host] [evict]      (default: all)
-# Rehearsal knobs: POOL, GROUPS_BLOCKS, GROUPS_EVICT, BATCHES ("32 128 248").
+# Before anything is measured: the anchor of the batched engine (tests/test_engine.py) on both
+# backends.
+# Rehearsal knobs: POOL, GROUPS_BLOCKS, GROUPS_EVICT, BATCHES ("32 128 248"), SKIP_ANCHOR=1.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 source "$HERE/m9_lib.sh"
@@ -28,6 +30,17 @@ el "m9_4: $PARTS; pool $POOL"
 m9_preflight
 # The extension for this host, at the image's baseline (-march=x86-64-v2), never native.
 must "C++ core" ms sh -c 'make minicore >/dev/null && python -c "import miniserve.cache._minicore as m; print(\"  minicore\", m.BACKEND)"'
+# The anchor of the batched engine on both bookkeeping backends, in this boot; nothing is measured
+# if either fails. SKIP_ANCHOR=1 skips it in a rehearsal.
+if [ -z "${SKIP_ANCHOR:-}" ]; then
+  for b in python cpp; do
+    ALOG=$LOGS/m9_4_anchor_$b.log
+    el "anchor: tests/test_engine.py, $b block backend"
+    ms env MINISERVE_BLOCK_BACKEND=$b python -m pytest -q -p no:cacheprovider tests/test_engine.py > "$ALOG" 2>&1; rc=$?
+    grep -E "passed|failed|skipped|^E " "$ALOG" | tail -3
+    if [ $rc -ne 0 ] || grep -q " failed" "$ALOG"; then el "anchor FAILED ($b, exit $rc): nothing else runs"; exit 1; fi
+  done
+fi
 
 if part blocks; then
   B="--workload unique --prefix-len 992 --suffix-len 32 --output-len 256 --groups $GROUPS_BLOCKS --per-group 1 --max-running 256

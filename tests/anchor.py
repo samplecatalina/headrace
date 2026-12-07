@@ -24,17 +24,27 @@ import torch
 # divergence was 0.25 (most were exact ties, gap 0.0), and teacher-forced
 # margins never exceeded 0.25 either; EPS keeps a 2x margin.
 EPS = 0.5
+# Larger models get their own tolerance, measured the same way (every engine path, teacher-forced,
+# twice the largest margin, never below EPS). Qwen3-8B on an H800: the fused and speculative-fused
+# paths reach a margin of 0.5, so 1.0. Models not listed use EPS.
+EPS_BY_MODEL = {"8B": 1.0}
 STOP_IDS = frozenset({151645, 151643})
 
 
-def check_against_reference(name, ours, ref, gaps) -> int | None:
+def eps_for(model_size: str) -> float:
+    """The tolerance for a model given by its registry size ("0.6B", "8B", ...)."""
+    return EPS_BY_MODEL.get(model_size, EPS)
+
+
+def check_against_reference(name, ours, ref, gaps, eps: float | None = None) -> int | None:
     """Return the divergence position (None if identical); fail if it is not at a near-tie."""
+    eps = EPS if eps is None else eps
     if ours == ref:
         return None
     pos = next((i for i, (a, b) in enumerate(zip(ours, ref)) if a != b), None)
     assert pos is not None, f"[{name}] same prefix but different lengths: ours={len(ours)} ref={len(ref)}"
-    assert gaps[pos] <= EPS, (
-        f"[{name}] diverges at position {pos} where the reference top-2 gap is {gaps[pos]:.4f} > EPS={EPS}: "
+    assert gaps[pos] <= eps, (
+        f"[{name}] diverges at position {pos} where the reference top-2 gap is {gaps[pos]:.4f} > EPS={eps}: "
         f"ours={ours[pos]} ref={ref[pos]}"
     )
     return pos
@@ -55,10 +65,11 @@ def forced_margins(model, prompt: list[int], tokens: list[int]) -> list[float]:
     return out
 
 
-def check_margins(name, model, prompt, tokens) -> float:
+def check_margins(name, model, prompt, tokens, eps: float | None = None) -> float:
+    eps = EPS if eps is None else eps
     m = forced_margins(model, prompt, tokens)
     worst = max(range(len(m)), key=m.__getitem__)
-    assert m[worst] <= EPS, (
-        f"[{name}] token {tokens[worst]} at position {worst} is {m[worst]:.4f} below the reference maximum (EPS={EPS})"
+    assert m[worst] <= eps, (
+        f"[{name}] token {tokens[worst]} at position {worst} is {m[worst]:.4f} below the reference maximum (EPS={eps})"
     )
     return m[worst]

@@ -356,10 +356,14 @@ def target():
 def test_speculation_matches_the_reference(tokenizer, model, target, alone):
     """The speculative anchor with both models on fused operators: 1.7B (or 8B) target, 0.6B
     draft, held to the tolerance rules against the target's reference path."""
+    import os
+
+    from anchor import eps_for
     from test_spec import ANCHOR_PROMPTS, ANCHOR_TOKENS, _reference
 
     from miniserve.spec.engine import SpecEngine
 
+    eps = eps_for(os.environ.get("MINISERVE_SPEC_ANCHOR_TARGET", "1.7B"))
     ids = {k: encode(tokenizer, PROMPTS[k][0]) for k in ANCHOR_PROMPTS}
     refs = {k: _reference(target, ids[k]) for k in ANCHOR_PROMPTS}
     eng = SpecEngine(target, model, gamma=4, max_running=4, kv_pool_tokens=2048, fused_ops=True)
@@ -372,14 +376,14 @@ def test_speculation_matches_the_reference(tokenizer, model, target, alone):
     diverged, worst = {}, 0.0
     for k in ANCHOR_PROMPTS:
         ref, gaps = refs[k]
-        pos = check_against_reference(k, outs[k], ref, gaps)
+        pos = check_against_reference(k, outs[k], ref, gaps, eps)
         if pos is not None:
             diverged[k] = (pos, gaps[pos])
-        worst = max(worst, check_margins(k, target, ids[k], outs[k]))
+        worst = max(worst, check_margins(k, target, ids[k], outs[k], eps))
     assert 0 < eng.acceptance < 1, f"the draft agreed {eng.acceptance:.3f} of the time: no rejection was exercised"
     print(
         f"\n[fused spec alone={alone}] alpha={eng.acceptance:.3f} tokens/round={eng.tokens_per_round:.2f} "
-        f"diverged {len(diverged)}/{len(ANCHOR_PROMPTS)} {diverged}; max teacher-forced margin {worst}"
+        f"diverged {len(diverged)}/{len(ANCHOR_PROMPTS)} {diverged}; max teacher-forced margin {worst} (eps {eps})"
     )
     del eng
     gc.collect()
