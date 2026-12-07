@@ -1,0 +1,7 @@
+metric,miniserve,minisgl,ratio
+output_tok_s,26821.9,7362.7,3.6429
+ttft_p50_ms,68.36,1370.52,0.0499
+ttft_p95_ms,582.19,2898.05,0.2009
+itl_p50_ms,9.5,9.18,1.0349
+itl_p99_ms,15.07,16.29,0.9251
+e2e_mean_ms,528.2,1751.0,0.3017

@@ -1,0 +1,280 @@
+{
+  "run_id": "20261204T101555",
+  "config": {
+    "workload": "/root/autodl-tmp/cache/m9_6_w_unique.json",
+    "out": "m9_6_bp_unique",
+    "rounds": 3,
+    "kv_pool_tokens": 32768,
+    "max_running": 256,
+    "cuda_graph_max_bs": 256,
+    "max_prefill_tokens": 8192,
+    "attention_backend": "fi",
+    "warmup_min_s": 30.0,
+    "warmup_max_s": 90.0,
+    "clear_cache_each_run": false,
+    "results_dir": "results/h800",
+    "blueprint_commit": "9a91cfafe754aa85daee49998176275667eb58f2",
+    "caliber": {
+      "out": "/root/autodl-tmp/cache/m9_6_w_unique.json",
+      "model": "0.6B",
+      "workload": "unique",
+      "groups": 16,
+      "per_group": 16,
+      "prefix_len": 96,
+      "suffix_len": 32,
+      "output_len": 96,
+      "num_long": 8,
+      "long_len": 3072,
+      "long_output_len": 16,
+      "short_len": 256,
+      "long_fraction": 0.25,
+      "short_output_len": 32,
+      "arrival_rate": 0.0,
+      "workload_seed": 0
+    },
+    "engine": {
+      "kv_pool_tokens": 32768,
+      "num_pages": 32768,
+      "page_size": 1,
+      "max_running": 256,
+      "max_prefill_tokens": 8192,
+      "cuda_graph_bs": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        24,
+        32,
+        40,
+        48,
+        56,
+        64,
+        72,
+        80,
+        88,
+        96,
+        104,
+        112,
+        120,
+        128,
+        136,
+        144,
+        152,
+        160,
+        168,
+        176,
+        184,
+        192,
+        200,
+        208,
+        216,
+        224,
+        232,
+        240,
+        248,
+        256
+      ],
+      "max_seq_len": 32768,
+      "attention_backend": "FlashInferBackend",
+      "prefix_cache": "RadixPrefixCache",
+      "dtype": "torch.bfloat16",
+      "model_path": "/root/autodl-tmp/cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca",
+      "asked": {
+        "workload": "/root/autodl-tmp/cache/m9_6_w_unique.json",
+        "out": "m9_6_bp_unique",
+        "rounds": 3,
+        "kv_pool_tokens": 32768,
+        "max_running": 256,
+        "cuda_graph_max_bs": 256,
+        "max_prefill_tokens": 8192,
+        "attention_backend": "fi",
+        "warmup_min_s": 30.0,
+        "warmup_max_s": 90.0,
+        "clear_cache_each_run": false
+      }
+    }
+  },
+  "environment": {
+    "git_commit": "e7efe4ddc21169cec434bfb2ad410ecb72c1f3b7",
+    "git_dirty": false,
+    "python": "3.12.3",
+    "torch": "2.9.1+cu128",
+    "cuda": "12.8",
+    "flashinfer": "0.6.18.post1",
+    "driver": "595.71.05",
+    "cpu": "Intel(R) Xeon(R) Platinum 8458P",
+    "uv_lock_sha256": "21b2d9e45ec4bd1a298d660d4fe2155fe2241ed10ea4e5ea16792d66ac4c43c4",
+    "cxx": "g++ (Ubuntu 11.4.0-1ubuntu1~22.04) 11.4.0",
+    "nvcc": "Build cuda_12.8.r12.8/compiler.35583870_0",
+    "image_id": "miniserve-h800-cuda12.9",
+    "instance": "D",
+    "python_env_sha256": "75184d117fe62027a069507200c37c6c22b84c7e0b61231556c6fb84470bdfe4",
+    "python_env_ref": "minisgl-9a91cfa packages:5ce045fd7b6b7aa5 image:a268890b4bf9bf00",
+    "minisgl": "9a91cfafe754"
+  },
+  "preflight": {
+    "idle_gpu": {
+      "t": 326867.537654595,
+      "name": "NVIDIA H800 PCIe",
+      "sm_mhz": 345,
+      "mem_mhz": 1593,
+      "temp_c": 44,
+      "power_w": 51.79,
+      "power_limit_w": 350.0,
+      "reasons": "0x0000000000000001",
+      "util": 0,
+      "mem_used_mib": 0
+    },
+    "idle_power_limit_w": [
+      350.0,
+      350.0,
+      350.0,
+      350.0,
+      350.0,
+      350.0
+    ],
+    "power_max_limit_w": 350.0,
+    "host": null
+  },
+  "warmup": {
+    "seconds": 31.9,
+    "runs": 33,
+    "settled_by": "run",
+    "gpu": {
+      "num_samples": 123,
+      "sm_mhz": {
+        "min": 1500,
+        "max": 1755,
+        "mean": 1730.0
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 44,
+        "max": 53,
+        "mean": 49.61
+      },
+      "power_w": {
+        "min": 87.64,
+        "max": 283.69,
+        "mean": 262.12
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ]
+    }
+  },
+  "gpu_during_runs": [
+    {
+      "run": 0,
+      "arm": "minisgl",
+      "num_samples": 4,
+      "sm_mhz": {
+        "min": 1455,
+        "max": 1755,
+        "mean": 1676.25
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 50,
+        "max": 54,
+        "mean": 52.0
+      },
+      "power_w": {
+        "min": 261.38,
+        "max": 283.05,
+        "mean": 271.48
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ]
+    },
+    {
+      "run": 1,
+      "arm": "minisgl",
+      "num_samples": 4,
+      "sm_mhz": {
+        "min": 1740,
+        "max": 1755,
+        "mean": 1743.75
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 51,
+        "max": 53,
+        "mean": 52.5
+      },
+      "power_w": {
+        "min": 263.58,
+        "max": 276.21,
+        "mean": 270.43
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ]
+    },
+    {
+      "run": 2,
+      "arm": "minisgl",
+      "num_samples": 3,
+      "sm_mhz": {
+        "min": 1740,
+        "max": 1755,
+        "mean": 1745.0
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 51,
+        "max": 53,
+        "mean": 52.33
+      },
+      "power_w": {
+        "min": 262.41,
+        "max": 276.94,
+        "mean": 267.99
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000004"
+      ]
+    }
+  ]
+}

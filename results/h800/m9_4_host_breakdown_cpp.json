@@ -1,0 +1,41 @@
+{
+  "32": {
+    "schedule": 0.0450120132882148,
+    "ids_pos": 0.01763651380315423,
+    "reserve": 0.01687798066996038,
+    "slots": 0.013420503819361329,
+    "graph_stage": 0.02981250872835517,
+    "plan_pack": 0.016232021152973175,
+    "plan_to_device": 0.010257470421493053,
+    "flashinfer_plan": 0.1471770228818059,
+    "launch_bookkeeping": 0.02249149838462472,
+    "process_writeback": 0.025924498913809657,
+    "blocks_per_request": 84
+  },
+  "128": {
+    "schedule": 0.16160350060090423,
+    "ids_pos": 0.0655199692118913,
+    "reserve": 0.0597180041950196,
+    "slots": 0.04999400698579848,
+    "graph_stage": 0.04567150608636439,
+    "plan_pack": 0.03306247526779771,
+    "plan_to_device": 0.010046467650681734,
+    "flashinfer_plan": 0.3880494914483279,
+    "launch_bookkeeping": 0.075273506809026,
+    "process_writeback": 0.09856099495664239,
+    "blocks_per_request": 84
+  },
+  "248": {
+    "schedule": 0.30802300898358226,
+    "ids_pos": 0.12514300760813057,
+    "reserve": 0.11266549699939787,
+    "slots": 0.0944680068641901,
+    "graph_stage": 0.06394853699021041,
+    "plan_pack": 0.05509599577635527,
+    "plan_to_device": 0.011466501746326685,
+    "flashinfer_plan": 0.6944824999663979,
+    "launch_bookkeeping": 0.132685003336519,
+    "process_writeback": 0.18817602540366352,
+    "blocks_per_request": 84
+  }
+}
