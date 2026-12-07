@@ -11,14 +11,16 @@
 #   overlap   engine level: overlap on / off alternating in one process (bench.offline --ablate
 #             overlap), Qwen3-0.6B and Qwen3-8B at running caps 8 / 32 / 128, the pool pinned
 #             (psc/m5_7_overlap.sbatch's caliber), ROUNDS rounds.
+#   timelines nsys timelines of the engine-level overlap pair at cap 32 for each model, as
+#             psc/m5_7_overlap.sbatch took them on the other platforms.
 #
-#   bash autodl/m9_3.sh [http] [overlap]      (default: both)
+#   bash autodl/m9_3.sh [http] [overlap] [timelines]      (default: all three)
 # Rehearsal knobs: MODEL (0.6B), MODELS ("0.6B 8B"), CAPS, POOL, CONCURRENCY, MAX_TIME, MAX_REQUESTS,
 # WARMUP_S, PAIRS ("graph overlap chunked").
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 source "$HERE/m9_lib.sh"
-PARTS=${*:-http overlap}
+PARTS=${*:-http overlap timelines}
 part() { [[ " $PARTS " == *" $1 "* ]]; }
 MODEL=${MODEL:-0.6B} MODELS=${MODELS:-"0.6B 8B"} CAPS=${CAPS:-"8 32 128"} PAIRS=${PAIRS:-"graph overlap chunked"}
 POOL=${POOL:-345264} CONCURRENCY=${CONCURRENCY:-"32 256"} MAX_TIME=${MAX_TIME:-2} MAX_REQUESTS=${MAX_REQUESTS:-4096} WARMUP_S=${WARMUP_S:-30}
@@ -74,6 +76,23 @@ if part overlap; then
       pool=$(( n * 768 > 32768 ? n * 768 : 32768 ))
       S="--model $model --max-running $n --cuda-graph-max-bs $n --groups $(( n * 4 )) --per-group 1 --kv-pool-tokens $pool"
       step "overlap, $model, cap $n" ms python -m bench.offline $C $S $extra --out m9_3_overlap_engine
+    done
+  done
+fi
+
+if part timelines; then
+  # The overlap timelines of psc/m5_7_overlap.sbatch on this GPU: engine level, cap 32, overlap
+  # on / off, one process per arm, with OS runtime calls so the host side of a step shows. They
+  # are read for shape (host gaps between decode steps), not magnitude; the rows go next to the
+  # reports in PROF, not into RESULTS.
+  C="--workload unique --prefix-len 480 --suffix-len 32 --output-len 256 --rounds 1 --ablate overlap --results-dir $PROF"
+  for model in $MODELS; do
+    extra=""; [ "$model" = 8B ] && extra="--attn-workspace-mb 512 --warmup-max-s 300"
+    S="--model $model --max-running 32 --cuda-graph-max-bs 32 --groups 128 --per-group 1 --kv-pool-tokens 32768"
+    for arm in overlap_on overlap_off; do
+      step "timeline, $model, cap 32, $arm" ms nsys profile -t cuda,nvtx,osrt --cuda-memory-usage=false \
+        --capture-range=nvtx --nvtx-capture=measure --capture-range-end=stop -o "$PROF/m9_3_${model}_${arm}" -f true \
+        python -m bench.offline $C $S $extra --arms $arm --out "m9_3_${model}_${arm}_rows"
     done
   done
 fi
