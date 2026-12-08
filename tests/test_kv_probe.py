@@ -19,7 +19,7 @@ from bench import kv_probe
 
 KEYS = {
     "kind", "model", "max_running", "max_prefill_tokens", "fused_ops", "spec_draft", "graph_max_bs",
-    "max_blocks", "tokens", "tokens_usable", "graph_bytes", "startup_ok", "attempts",
+    "attn_workspace_mb", "spec_gamma", "max_blocks", "tokens", "tokens_usable", "graph_bytes", "startup_ok", "attempts",
     "block_bytes", "free_bytes", "peak_activation_bytes",
 }
 SMALL = ["--model", "0.6B", "--max-running", "8", "--max-prefill-tokens", "512", "--cuda-graph-max-bs", "8"]
@@ -59,6 +59,8 @@ def test_full_pool_matches_model_runner(qwen3_path, tmp_path):
     assert rec["kind"] == "p_full" and rec["model"] == "0.6B" and rec["spec_draft"] is None
     assert rec["max_running"] == 8 and rec["max_prefill_tokens"] == 512 and rec["graph_max_bs"] == 8
     assert rec["fused_ops"] is False
+    # left at their defaults: recorded as null, as the calibration registry writes '-'
+    assert rec["attn_workspace_mb"] is None and rec["spec_gamma"] is None
     assert isinstance(rec["graph_bytes"], int) and rec["graph_bytes"] > 0
     assert rec["block_bytes"] > 0 and rec["free_bytes"] > 0 and rec["peak_activation_bytes"] > 0
 
@@ -130,6 +132,16 @@ def test_fallback_records_a_configuration_that_never_starts(monkeypatch):
     assert rec["max_blocks"] == 1000 and rec["tokens"] == 16_000
     assert rec["tokens_usable"] is None and rec["graph_bytes"] is None and rec["startup_ok"] is False
     assert [a["ok"] for a in rec["attempts"]] == [False, False, False]
+
+
+def test_workspace_and_gamma_are_recorded_as_given(monkeypatch):
+    monkeypatch.setattr(kv_probe, "_construct", lambda model, draft, args, kv_pool_tokens, cuda_graph: _engine(1000, 1))
+    monkeypatch.setattr(kv_probe, "_release", lambda after_failure=False: None)
+    given = kv_probe.parse_args([*SMALL, "--attn-workspace-mb", "512", "--spec-gamma", "6", "--out", "unused.json"])
+    rec = kv_probe.probe(given, None, None)
+    assert rec["attn_workspace_mb"] == 512 and rec["spec_gamma"] == 6
+    left_out = kv_probe.probe(kv_probe.parse_args([*SMALL, "--out", "unused.json"]), None, None)
+    assert left_out["attn_workspace_mb"] is None and left_out["spec_gamma"] is None
 
 
 def test_other_errors_are_not_taken_for_a_full_gpu(monkeypatch):

@@ -7,6 +7,7 @@ what is measured. Standard library only, no GPU.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import shlex
@@ -157,7 +158,7 @@ def test_registry_parsing(tmp_path):
     assert [i.kind for i in items] == ["p_full", "p_full", "decode_step_ms", "capacity", "engine", "l2_bytes"]
     first = items[0]
     assert first.keys == {"model": "0.6B", "max_running": 256, "max_prefill_tokens": 8192, "fused_ops": False,
-                          "spec_draft": None, "graph_max_bs": 256}
+                          "spec_draft": None, "graph_max_bs": 256, "attn_workspace_mb": None, "spec_gamma": None}
     assert first.registered_by == "m10_0" and first.line == 3 and first.args == ""
     assert items[2].keys["fused_ops"] is False
     capacity = items[3]
@@ -322,6 +323,9 @@ def test_plan_cli_on_the_example():
     done = run_cli("plan", "--calib", EXAMPLE, "m10_0")
     assert done.returncode == 0, done.stderr
     assert done.stdout.splitlines() == ["export L2_BYTES=50000000", "export P_FULL_06B_256=637264"]
+    for name in sorted(m10_plan.PIECES):
+        done = run_cli("plan", "--calib", EXAMPLE, name)
+        assert done.returncode == 0 and done.stdout, (name, done.stderr)
     formal = run_cli("plan", "--calib", EXAMPLE, "--formal", "m10_0")
     assert formal.returncode == 2 and formal.stdout == "" and "measured calibration" in formal.stderr
 
@@ -338,3 +342,145 @@ def test_plan_cli_quotes_and_fails_cleanly(tmp_path):
     assert gap.returncode == 2 and gap.stdout == "" and "no l2_bytes" in gap.stderr
     listed = run_cli("plan", "--list")
     assert listed.returncode == 0 and "m10_0" in listed.stdout.split()
+
+
+# --- the two optional p_full keys ------------------------------------------------------------
+
+
+def test_new_p_full_keys_default_to_the_engine_default(tmp_path):
+    path = tmp_path / "r.tsv"
+    path.write_text(
+        "p_full\tmodel=0.6B,max_running=256,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=256\tm10_0\n"
+        "p_full\tmodel=8B,max_running=256,max_prefill_tokens=8192,fused_ops=1,spec_draft=0.6B,graph_max_bs=256,"
+        "attn_workspace_mb=512,spec_gamma=6\tm10_5\n")
+    old, new = m10_plan.parse_registry(path)
+    assert old.keys["attn_workspace_mb"] is None and old.keys["spec_gamma"] is None
+    assert new.keys["attn_workspace_mb"] == 512 and new.keys["spec_gamma"] == 6
+
+    entry = {"model": "8B", "max_running": 8, "max_prefill_tokens": 8192, "fused_ops": False, "spec_draft": None,
+             "graph_max_bs": 8, "attn_workspace_mb": 512, "tokens_usable": 400000}
+    cal = calibration(p_full=[entry])
+    with pytest.raises(PlanError, match="attn_workspace_mb=-,spec_gamma=-"):
+        m10_plan.p_full(cal, "8B", 8, 8192, graph_max_bs=8)  # left out = the default, not "any"
+    assert m10_plan.p_full(cal, "8B", 8, 8192, graph_max_bs=8, attn_workspace_mb=512) == 400000
+    with pytest.raises(PlanError, match="no entry"):
+        m10_plan.p_full(cal, "8B", 8, 8192, graph_max_bs=8, attn_workspace_mb=512, spec_gamma=6)
+
+
+def test_an_old_style_registry_line_still_matches(tmp_path):
+    path = tmp_path / "r.tsv"
+    path.write_text("p_full\tmodel=0.6B,max_running=256,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,"
+                    "graph_max_bs=256\tm10_0\n")
+    items = m10_plan.parse_registry(path)
+    written_before = calibration()  # entries without the two keys
+    assert m10_plan.missing(written_before, items) == []
+    probed = calibration(p_full=[{**calibration()["p_full"][0], "attn_workspace_mb": None, "spec_gamma": None}])
+    assert m10_plan.missing(probed, items) == []  # what the probe now writes: explicit nulls
+    other = calibration(p_full=[{**calibration()["p_full"][0], "attn_workspace_mb": 512}])
+    assert len(m10_plan.missing(other, items)) == 1  # a different configuration
+
+
+@pytest.mark.parametrize("lines, message", [
+    (["p_full\tmodel=0.6B,max_running=256,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=256,"
+      "workspace=512\tm10_2"], "takes keys"),
+    (["p_full\tmodel=0.6B,max_running=256,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=256,"
+      "spec_gamma=x\tm10_5"], "spec_gamma"),
+    # the same item written old-style and with explicit '-': one item, registered twice
+    (["p_full\tmodel=0.6B,max_running=256,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=256\tm10_0",
+      "p_full\tmodel=0.6B,max_running=256,max_prefill_tokens=8192,fused_ops=false,spec_draft=-,graph_max_bs=256,"
+      "attn_workspace_mb=-,spec_gamma=-\tm10_4"], "same item as line 1"),
+])
+def test_registry_rejects_bad_optional_keys_and_duplicates(tmp_path, lines, message):
+    path = tmp_path / "r.tsv"
+    path.write_text("\n".join(lines) + "\n")
+    with pytest.raises(PlanError, match=message):
+        m10_plan.parse_registry(path)
+
+
+def test_the_probe_records_every_match_key():
+    tree = ast.parse((ROOT / "bench" / "kv_probe.py").read_text())
+    fields = next(ast.literal_eval(node.value) for node in tree.body
+                  if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "FIELDS" for t in node.targets))
+    assert set(m10_plan.KEYS["p_full"]) <= set(fields)
+
+
+def test_the_shipped_registry_against_the_example():
+    items = m10_plan.parse_registry(ROOT / "autodl" / "m10_calib.tsv")  # parses, no item twice
+    assert {i.registered_by for i in items} >= {"m10_0", "m10_2", "m10_3", "m10_4", "m10_5", "m10_6"}
+    assert m10_plan.missing(m10_plan.load(EXAMPLE), items) == []
+
+
+# --- the pieces' formulas, hand-computed ------------------------------------------------------
+
+
+def pf(model, max_running, prefill, fused, graph, usable, draft=None, ws=None, gamma=None) -> dict:
+    tokens = usable
+    return {"model": model, "max_running": max_running, "max_prefill_tokens": prefill, "fused_ops": fused,
+            "spec_draft": draft, "graph_max_bs": graph, "attn_workspace_mb": ws, "spec_gamma": gamma,
+            "max_blocks": tokens // 16, "tokens": tokens, "tokens_usable": usable, "from": "test"}
+
+
+def test_m10_2_pools():
+    cal = calibration(
+        p_full=[pf("0.6B", 1024, 16384, False, 512, 600000), pf("0.6B", 1024, 16384, True, 512, 590000),
+                pf("8B", 1024, 16384, False, 512, 400000, ws=512), pf("8B", 1024, 16384, True, 512, 410000, ws=512),
+                pf("8B", 1024, 16384, False, 512, 1)],  # default workspace: not the configuration served
+        engines=[{"name": "sglang", "model": "0.6B", "max_total_num_tokens": 610000},
+                 {"name": "sglang", "model": "8B", "max_total_num_tokens": 395000}])
+    # 0.99 x min(600000, 590000, 610000) = 584100 -> 584096; 0.99 x min(400000, 410000, 395000) = 391050 -> 391040
+    assert m10_plan.PIECES["m10_2"](cal) == {"POOL_06B": 584096, "POOL_8B": 391040}
+
+
+def test_m10_3_pools():
+    cal = calibration(p_full=[pf("0.6B", 1024, 8192, False, 512, 620000), pf("8B", 1024, 8192, False, 512, 390000, ws=512),
+                              pf("0.6B", 1024, 8192, False, 1024, 1)])  # another graph bucket
+    # 0.99 x 620000 = 613800 -> 613792; 0.99 x 390000 = 386100 -> 386096
+    assert m10_plan.PIECES["m10_3"](cal) == {"POOL3_06B": 613792, "POOL3_8B": 386096}
+
+
+def m10_4_calibration(p1024: int) -> dict:
+    return calibration(p_full=[pf("0.6B", 256, 8192, False, 256, 637264), pf("0.6B", 512, 8192, False, 512, 625000),
+                               pf("0.6B", 1024, 8192, False, 512, p1024)])
+
+
+def test_m10_4_parameters():
+    # POOL4_256 = floor16(630891.36) = 630880, PREFIX4_256 = floor(0.978 x 630880 / 256) - 288 = 2410 - 288;
+    # POOL4_512 = floor16(618750) = 618736, floor(1181.88) - 288; POOL4_1024 = floor16(613800) = 613792,
+    # floor(586.22) - 288; GROUPS4_EVICT = round(1024 x 630880 / 335000) = round(1928.42); 630880 / 16 = 39430
+    assert m10_plan.PIECES["m10_4"](m10_4_calibration(620000)) == {
+        "POOL4_256": 630880, "PREFIX4_256": 2122, "POOL4_512": 618736, "PREFIX4_512": 893,
+        "POOL4_1024": 613792, "PREFIX4_1024": 298,
+        "POOL4_EVICT": 630880, "GROUPS4_EVICT": 1928, "NUM_BLOCKS_BIG": 39430}
+
+
+def test_m10_4_refuses_a_prefix_too_small():
+    # POOL4_1024 = floor16(297000) = 296992; floor(0.978 x 296992 / 1024) - 288 = 283 - 288 = -5
+    with pytest.raises(PlanError, match="PREFIX4_1024 .* = -5, under 16"):
+        m10_plan.plan(m10_4_calibration(300000), "m10_4")
+
+
+def test_m10_5_pools():
+    spec = dict(draft="0.6B", ws=512, gamma=6)
+    cal = calibration(p_full=[pf("8B", 256, 8192, False, 256, 200000, **spec), pf("8B", 256, 8192, True, 256, 199000, **spec),
+                              pf("8B", 256, 8192, True, 256, 1, draft="0.6B", ws=512),  # gamma left at the default
+                              pf("8B", 32, 8192, True, 32, 185000, draft="same", ws=512, gamma=6)])
+    # 0.99 x min(200000, 199000) = 197010 -> 197008; 0.99 x 185000 = 183150 -> 183136
+    assert m10_plan.PIECES["m10_5"](cal) == {"POOL5": 197008, "POOL5_SELF": 183136}
+
+
+def test_m10_6_scale_and_round_half_to_even():
+    cal = calibration(p_full=[pf("0.6B", 1024, 8192, False, 512, 640000), pf("0.6B", 1024, 8192, True, 512, 650000)],
+                      engines=[{"name": "minisgl", "model": "0.6B", "tokens": 600954}])
+    # POOL6 = floor16(0.99 x 600954 = 594944.46) = 594944; SCALE6 = 594944 / 32768 = 18.15625;
+    # 16 x SCALE6 = 290.5 rounds to the even 290, 32 x SCALE6 = 581
+    assert m10_plan.PIECES["m10_6"](cal) == {"POOL6": 594944, "SCALE6": "18.1562", "G6_UNIQUE": 290, "G6_CHAT": 581,
+                                             "G6_MIXED": 290, "LONG6_MIXED": 581, "G6_COLD": 290}
+
+
+def test_pieces_on_the_example():
+    cal = m10_plan.load(EXAMPLE)
+    # 0.6B: placeholders 618144 for every cap-1024 build, sglang 600000 -> floor16(594000); 8B: 392512 and 380000
+    assert m10_plan.PIECES["m10_2"](cal) == {"POOL_06B": 594000, "POOL_8B": 376192}
+    assert m10_plan.PIECES["m10_6"](cal) == {"POOL6": 594000, "SCALE6": "18.1274", "G6_UNIQUE": 290, "G6_CHAT": 580,
+                                             "G6_MIXED": 290, "LONG6_MIXED": 580, "G6_COLD": 290}
+    assert m10_plan.PIECES["m10_4"](cal)["POOL4_EVICT"] == m10_plan.floor16(637264 * 99 // 100) == 630880

@@ -1,12 +1,34 @@
 # Calibration items for M10, one per line: kind<TAB>key=value,...<TAB>registered by<TAB>[arguments]
 # Kinds and keys (autodl/m10_0.sh calibrate measures them; bench/m10_plan.py reads them):
-#   p_full          model, max_running, max_prefill_tokens, fused_ops (0/1), spec_draft (- = none), graph_max_bs
+#   p_full          model, max_running, max_prefill_tokens, fused_ops (0/1), spec_draft (- = none), graph_max_bs;
+#                   optionally attn_workspace_mb and spec_gamma (left out or - = the engine's default)
 #   decode_step_ms  model, fused_ops, batch
 #   prefill_ms      model, fused_ops, prompt_len
 #   capacity        name; arguments: the workload flags of bench/offline.py
 #   engine          name (sglang | minisgl), model; arguments: the server or harness flags, no pool size
 #   l2_bytes        -
 #   pybench         -
+# One line per item: a piece that needs an item registered earlier uses that line (a second one
+# would stop the assembly); the comment above each piece's lines names what it shares.
 p_full	model=0.6B,max_running=256,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=256	m10_0
 l2_bytes	-	m10_0
 pybench	-	m10_0
+# m10_2
+p_full	model=0.6B,max_running=1024,max_prefill_tokens=16384,fused_ops=0,spec_draft=-,graph_max_bs=512,attn_workspace_mb=-,spec_gamma=-	m10_2
+p_full	model=0.6B,max_running=1024,max_prefill_tokens=16384,fused_ops=1,spec_draft=-,graph_max_bs=512,attn_workspace_mb=-,spec_gamma=-	m10_2
+p_full	model=8B,max_running=1024,max_prefill_tokens=16384,fused_ops=0,spec_draft=-,graph_max_bs=512,attn_workspace_mb=512,spec_gamma=-	m10_2
+p_full	model=8B,max_running=1024,max_prefill_tokens=16384,fused_ops=1,spec_draft=-,graph_max_bs=512,attn_workspace_mb=512,spec_gamma=-	m10_2
+engine	name=sglang,model=0.6B	m10_2	--max-running-requests 1024 --cuda-graph-max-bs 512 --chunked-prefill-size 4096 --max-prefill-tokens 16384 --schedule-policy fcfs --attention-backend flashinfer
+engine	name=sglang,model=8B	m10_2	--max-running-requests 1024 --cuda-graph-max-bs 512 --chunked-prefill-size 4096 --max-prefill-tokens 16384 --schedule-policy fcfs --attention-backend flashinfer
+# m10_3
+p_full	model=0.6B,max_running=1024,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=512,attn_workspace_mb=-,spec_gamma=-	m10_3
+p_full	model=8B,max_running=1024,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=512,attn_workspace_mb=512,spec_gamma=-	m10_3
+# m10_4 (also the 0.6B cap-1024 item of m10_3 and the cap-256 item of m10_0)
+p_full	model=0.6B,max_running=512,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=512,attn_workspace_mb=-,spec_gamma=-	m10_4
+# m10_5
+p_full	model=8B,max_running=256,max_prefill_tokens=8192,fused_ops=0,spec_draft=0.6B,graph_max_bs=256,attn_workspace_mb=512,spec_gamma=6	m10_5
+p_full	model=8B,max_running=256,max_prefill_tokens=8192,fused_ops=1,spec_draft=0.6B,graph_max_bs=256,attn_workspace_mb=512,spec_gamma=6	m10_5
+p_full	model=8B,max_running=32,max_prefill_tokens=8192,fused_ops=1,spec_draft=same,graph_max_bs=32,attn_workspace_mb=512,spec_gamma=6	m10_5
+# m10_6 (also the 0.6B cap-1024 reference-operator item of m10_3)
+p_full	model=0.6B,max_running=1024,max_prefill_tokens=8192,fused_ops=1,spec_draft=-,graph_max_bs=512,attn_workspace_mb=-,spec_gamma=-	m10_6
+engine	name=minisgl,model=0.6B	m10_6	--max-running 1024 --cuda-graph-max-bs 512

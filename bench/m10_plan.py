@@ -16,9 +16,12 @@ the measured runs. The example calibration (assembled from the H800 sidecars of 
 Calibration file (one object):
 
 * ``p_full``: one entry per engine configuration (model, max_running, max_prefill_tokens,
-  fused_ops, spec_draft, graph_max_bs) with ``max_blocks``, ``tokens = max_blocks * 16`` and
-  ``tokens_usable``, the largest pool at which graph capture up to graph_max_bs succeeded
-  (null when none did);
+  fused_ops, spec_draft, graph_max_bs, attn_workspace_mb, spec_gamma) with ``max_blocks``,
+  ``tokens = max_blocks * 16`` and ``tokens_usable``, the largest pool at which graph capture up
+  to graph_max_bs succeeded (null when none did). attn_workspace_mb and spec_gamma may be left
+  out of an entry or a registry line; left out, null and ``-`` all mean the engine's default
+  (128 MiB, 4 proposals per round), the value ``bench/kv_probe.py`` records when the flag is not
+  given;
 * ``decode_step_ms`` (model, fused_ops, batch), ``prefill_ms`` (model, fused_ops, prompt_len;
   field ``ttft_ms``), ``capacity`` (name; field ``req_per_s``);
 * ``engines`` (name, model): the pool a comparison engine picks when none is given,
@@ -46,10 +49,12 @@ import argparse
 import csv
 import dataclasses
 import json
+import math
 import re
 import shlex
 import statistics
 import sys
+from fractions import Fraction
 from pathlib import Path
 from typing import Callable
 
@@ -57,7 +62,8 @@ BLOCK_TOKENS = 16
 
 # Match keys of each kind, in the order they are printed and sorted by.
 KEYS: dict[str, tuple[str, ...]] = {
-    "p_full": ("model", "max_running", "max_prefill_tokens", "fused_ops", "spec_draft", "graph_max_bs"),
+    "p_full": ("model", "max_running", "max_prefill_tokens", "fused_ops", "spec_draft", "graph_max_bs",
+               "attn_workspace_mb", "spec_gamma"),
     "decode_step_ms": ("model", "fused_ops", "batch"),
     "prefill_ms": ("model", "fused_ops", "prompt_len"),
     "capacity": ("name",),
@@ -65,6 +71,9 @@ KEYS: dict[str, tuple[str, ...]] = {
     "l2_bytes": (),
     "pybench": (),
 }
+# Keys a registry line or a calibration entry may leave out; one left out reads as '-' (the
+# engine's default). Added after the first registry lines were written, which keep matching.
+OPTIONAL_KEYS: dict[str, frozenset[str]] = {"p_full": frozenset({"attn_workspace_mb", "spec_gamma"})}
 LIST_KINDS = ("p_full", "decode_step_ms", "prefill_ms", "capacity", "engine")
 SCALAR_KINDS = ("l2_bytes", "pybench")
 # Where each list kind lives in the calibration file.
@@ -78,7 +87,8 @@ ENGINE_VALUE = {"sglang": "max_total_num_tokens", "minisgl": "tokens"}
 PART_OUTPUT = {"decode_step_ms": "decode_step_ms", "prefill_ms": "ttft_ms", "capacity": "req_per_s"}
 META = ("instance", "commit", "boot_id", "created")
 
-INT_KEYS = frozenset({"max_running", "max_prefill_tokens", "graph_max_bs", "batch", "prompt_len"})
+INT_KEYS = frozenset({"max_running", "max_prefill_tokens", "graph_max_bs", "attn_workspace_mb", "spec_gamma",
+                      "batch", "prompt_len"})
 BOOL_KEYS = frozenset({"fused_ops"})
 STR_KEYS = frozenset({"model", "name", "spec_draft"})
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -178,6 +188,12 @@ def floor16(n: int) -> int:
     return int(n // BLOCK_TOKENS) * BLOCK_TOKENS
 
 
+def required_keys(kind: str) -> tuple[str, ...]:
+    """The match keys a registry line of this kind must give."""
+    optional = OPTIONAL_KEYS.get(kind, frozenset())
+    return tuple(k for k in KEYS[kind] if k not in optional)
+
+
 # ---------------------------------------------------------------------------------------------
 # The calibration file
 
@@ -240,13 +256,17 @@ def scalar(cal: dict, key: str):
 
 
 def p_full(cal: dict, model: str, max_running: int, max_prefill_tokens: int, fused_ops: bool = False,
-           spec_draft: str | None = None, graph_max_bs: int | None = None) -> int:
-    """The usable full pool (tokens) of one engine configuration; graph_max_bs is compared only
-    when given."""
+           spec_draft: str | None = None, graph_max_bs: int | None = None,
+           attn_workspace_mb: int | None = None, spec_gamma: int | None = None) -> int:
+    """The usable full pool (tokens) of one engine configuration. graph_max_bs is compared only
+    when given; spec_draft, attn_workspace_mb and spec_gamma always, None meaning '-' (no draft,
+    the engine's default workspace, the default proposals per round), since each moves the pool."""
     keys = {"model": model, "max_running": max_running, "max_prefill_tokens": max_prefill_tokens,
             "fused_ops": fused_ops, "spec_draft": spec_draft}
     if graph_max_bs is not None:
         keys["graph_max_bs"] = graph_max_bs
+    keys["attn_workspace_mb"] = attn_workspace_mb
+    keys["spec_gamma"] = spec_gamma
     entry = lookup(cal, "p_full", **keys)
     if entry is None:
         raise PlanError(f"p_full: the calibration has no entry for {describe(keys)}")
@@ -282,6 +302,132 @@ def _m10_0(cal: dict) -> dict[str, str | int | float]:
     """The calibration's own read-back: L2 size and the 0.6B full pool at max_running 256."""
     return {"L2_BYTES": scalar(cal, "l2_bytes"),
             "P_FULL_06B_256": p_full(cal, "0.6B", 256, 8192, graph_max_bs=256)}
+
+
+# Constants shared by the formulas below. The fractions are exact, so a hand computation with the
+# same decimals agrees to the token; rounding is Python's round (half to even) on exact values.
+
+# Two builds of one configuration differ by a few blocks (the probe's own test allows max(16 blocks,
+# 0.5%)); a pool 1% below the smallest full pool leaves twice that.
+POOL_MARGIN = Fraction(99, 100)
+# FlashInfer workspace (MiB) the 8B model needs in graph mode on the H800; the engine's default is
+# 128. It comes out of the KV pool, so its pools are calibrated with it.
+WS_8B = 512
+
+
+def pool_below(*pools: int) -> int:
+    """floor16(0.99 x the smallest of the given pools): one whole-block pool that every listed
+    configuration can build, with room for the blocks a repeat build may lose."""
+    return floor16(math.floor(POOL_MARGIN * min(pools)))
+
+
+@piece("m10_2")
+def _m10_2(cal: dict) -> dict[str, str | int | float]:
+    """Serving against sglang up to 1024 concurrent requests, one pool per model for every server.
+
+    POOL_06B = floor16(0.99 x min(P_full(0.6B, 1024 running, 16384 prefill tokens, reference
+    operators, graphs to 512), the same with fused operators, the pool sglang picks for 0.6B));
+    POOL_8B the same for 8B, whose two P_full configurations use the 512 MiB workspace. All four
+    servers then run one pool, so the ratios carry no pool-size term.
+    """
+    out: dict[str, str | int | float] = {}
+    for name, model, ws in (("POOL_06B", "0.6B", None), ("POOL_8B", "8B", WS_8B)):
+        out[name] = pool_below(*(p_full(cal, model, 1024, 16384, fused_ops=fused, graph_max_bs=512,
+                                        attn_workspace_mb=ws) for fused in (False, True)),
+                               engine_pool(cal, "sglang", model))
+    return out
+
+
+@piece("m10_3")
+def _m10_3(cal: dict) -> dict[str, str | int | float]:
+    """Feature ablations while serving, one pool per model for both arms of every pair.
+
+    POOL3_06B = floor16(0.99 x P_full(0.6B, 1024 running, 8192 prefill tokens, reference operators,
+    graphs to 512)); POOL3_8B the same for 8B with the 512 MiB workspace. The graphs-on build has
+    the smallest pool (the graphs take memory), so the graphs-off, overlap-off and chunking-off arms
+    only gain headroom at the same pool.
+    """
+    return {"POOL3_06B": pool_below(p_full(cal, "0.6B", 1024, 8192, graph_max_bs=512)),
+            "POOL3_8B": pool_below(p_full(cal, "8B", 1024, 8192, graph_max_bs=512, attn_workspace_mb=WS_8B))}
+
+
+# The C++ core comparison: at a running cap of 256, prompts of 1,024 tokens plus 256 out filled
+# 97.8% of a 335,000-token pool (256 x 1,280 / 335,000), and the eviction workload held 2.35 pools
+# of unique tokens with 1,024 groups at that pool. The larger pools keep both ratios.
+RHO4 = Fraction(978, 1000)
+POOL4_EARLIER = 335_000
+GROUPS4_EARLIER = 1024
+OUTPUT4, SUFFIX4 = 256, 32
+CAPS4 = (256, 512, 1024)
+
+
+@piece("m10_4")
+def _m10_4(cal: dict) -> dict[str, str | int | float]:
+    """C++ core against the Python reference at running caps 256 / 512 / 1024, and under eviction.
+
+    For each cap c: POOL4_c = floor16(0.99 x P_full(0.6B, c running, 8192 prefill tokens, reference
+    operators, graphs to min(c, 512))) and PREFIX4_c = floor(0.978 x POOL4_c / c) - 256 - 32, so c
+    requests at their full length (prefix + 32 suffix + 256 out) fill 97.8% of the pool and none is
+    preempted; a prefix under 16 tokens is an error. Under eviction: POOL4_EVICT = floor16(0.99 x
+    P_full(0.6B, 256, 8192, reference, graphs to 256)), GROUPS4_EVICT = round(1024 x POOL4_EVICT /
+    335000) keeps unique tokens per pool, NUM_BLOCKS_BIG = POOL4_EVICT // 16 sizes the large radix
+    scan.
+    """
+    out: dict[str, str | int | float] = {}
+    for c in CAPS4:
+        pool = pool_below(p_full(cal, "0.6B", c, 8192, graph_max_bs=min(c, 512)))
+        prefix = math.floor(RHO4 * pool / c) - OUTPUT4 - SUFFIX4
+        if prefix < BLOCK_TOKENS:
+            raise PlanError(f"m10_4: PREFIX4_{c} = floor(0.978 x {pool} / {c}) - {OUTPUT4} - {SUFFIX4} = {prefix}, "
+                            f"under {BLOCK_TOKENS} tokens: the pool is too small for {c} running requests")
+        out[f"POOL4_{c}"] = pool
+        out[f"PREFIX4_{c}"] = prefix
+    evict = pool_below(p_full(cal, "0.6B", 256, 8192, graph_max_bs=256))
+    out["POOL4_EVICT"] = evict
+    out["GROUPS4_EVICT"] = round(Fraction(GROUPS4_EARLIER * evict, POOL4_EARLIER))
+    out["NUM_BLOCKS_BIG"] = evict // BLOCK_TOKENS
+    return out
+
+
+@piece("m10_5")
+def _m10_5(cal: dict) -> dict[str, str | int | float]:
+    """Speculative decoding of the 8B target with the 0.6B draft, caps 1 to 256, and self-drafting.
+
+    POOL5 = floor16(0.99 x min(P_full(8B, 256 running, 8192 prefill tokens, reference operators,
+    draft 0.6B, graphs to 256, gamma 6, 512 MiB workspace), the same with fused operators)): the
+    largest graphs and the most sampled rows (gamma 6) leave the smallest pool, so every cap and
+    gamma fits, and the plain and speculative processes share it to keep pool size out of the
+    speedup. POOL5_SELF = floor16(0.99 x P_full(8B, 32, 8192, fused, draft 'same', graphs to 32,
+    gamma 6, 512 MiB)).
+    """
+    spec = dict(spec_draft="0.6B", graph_max_bs=256, spec_gamma=6, attn_workspace_mb=WS_8B)
+    return {"POOL5": pool_below(*(p_full(cal, "8B", 256, 8192, fused_ops=fused, **spec) for fused in (False, True))),
+            "POOL5_SELF": pool_below(p_full(cal, "8B", 32, 8192, fused_ops=True, spec_draft="same", graph_max_bs=32,
+                                            spec_gamma=6, attn_workspace_mb=WS_8B))}
+
+
+# The pool the five workloads of the mini-sglang comparison were sized for at first.
+POOL6_EARLIER = 32_768
+
+
+@piece("m10_6")
+def _m10_6(cal: dict) -> dict[str, str | int | float]:
+    """Against mini-sglang at running caps 256 and 1024, both engines on one pool.
+
+    POOL6 = floor16(0.99 x min(P_full(0.6B, 1024 running, 8192 prefill tokens, reference operators,
+    graphs to 512), the same with fused operators, the pool mini-sglang picks with the same cap and
+    graphs)): the cap-1024 builds have the larger graph pools, so the cap-256 runs fit as well, and
+    equal pools leave only the admission policies to differ. SCALE6 = POOL6 / 32768 (exact; printed
+    with 4 decimals) multiplies the group counts (and the long-request count of mixed) of the
+    workloads first sized for a 32,768-token pool, so every workload keeps its demand per pool;
+    the counts are round(16 or 32 x SCALE6), half to even.
+    """
+    pool = pool_below(*(p_full(cal, "0.6B", 1024, 8192, fused_ops=fused, graph_max_bs=512) for fused in (False, True)),
+                      engine_pool(cal, "minisgl", "0.6B"))
+    scale = Fraction(pool, POOL6_EARLIER)
+    return {"POOL6": pool, "SCALE6": f"{float(scale):.4f}",
+            "G6_UNIQUE": round(16 * scale), "G6_CHAT": round(32 * scale),
+            "G6_MIXED": round(16 * scale), "LONG6_MIXED": round(32 * scale), "G6_COLD": round(16 * scale)}
 
 
 def plan(cal: dict, name: str) -> list[str]:
@@ -338,6 +484,7 @@ def parse_registry(path: str | Path) -> list[Item]:
     """Read the registry: ``kind<TAB>key=value,...<TAB>registered_by[<TAB>arguments]`` per line;
     blank lines and lines starting with ``#`` are skipped."""
     items = []
+    seen: dict[tuple, int] = {}
     try:
         lines = Path(path).read_text().splitlines()
     except OSError as e:
@@ -355,14 +502,23 @@ def parse_registry(path: str | Path) -> list[Item]:
             raise PlanError(f"{path}:{n}: unknown kind {kind!r}; known: {', '.join(KEYS)}")
         try:
             given = _parse_keys(raw)
-            if set(given) != set(KEYS[kind]):
-                raise PlanError(f"{kind} takes keys {', '.join(KEYS[kind]) or '(none)'}; "
-                                f"got {', '.join(given) or '(none)'}")
-            keys = {k: norm(k, given[k]) for k in KEYS[kind]}
+            required = required_keys(kind)
+            if not set(required) <= set(given) <= set(KEYS[kind]):
+                optional = [k for k in KEYS[kind] if k not in required]
+                raise PlanError(f"{kind} takes keys {', '.join(required) or '(none)'}"
+                                + (f", optionally {', '.join(optional)}" if optional else "")
+                                + f"; got {', '.join(given) or '(none)'}")
+            keys = {k: norm(k, given.get(k)) for k in KEYS[kind]}
             if kind == "engine":
                 measured_field(kind, keys)
         except PlanError as e:
             raise PlanError(f"{path}:{n}: {e}") from None
+        # One calibration entry per item: a second line for the same item would be measured twice
+        # and stop the assembly at the second part.
+        same = seen.get((kind, tuple(keys.values())))
+        if same is not None:
+            raise PlanError(f"{path}:{n}: the same item as line {same} ({kind} {describe(keys) or '-'})")
+        seen[(kind, tuple(keys.values()))] = n
         items.append(Item(kind, keys, raw or "-", by, n, args))
     return items
 
@@ -408,7 +564,7 @@ def part(kind: str, csv_path: str, field: str, where: dict[str, str], sets: dict
     if clash:
         raise PlanError(f"--set cannot give {', '.join(clash)}")
     if kind in LIST_KINDS:
-        need = sorted(set(KEYS[kind]) - set(sets))
+        need = sorted(set(required_keys(kind)) - set(sets))
         if need:
             raise PlanError(f"a {kind} part needs --set for {', '.join(need)}")
     cols = field.split("/", 1) if "/" in field else [field]

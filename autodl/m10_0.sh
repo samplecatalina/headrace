@@ -90,13 +90,17 @@ do_rehearse() {
 # ---------------------------------------------------------------- calibrate
 PARTS_DIR=$DATA/m10_calib_parts
 kv() { echo "$2" | tr ',' '\n' | sed -n "s/^$1=//p"; }   # kv KEY "k=v,k=v": one value
+# given KEY "k=v,...": the value of an optional key, empty when it is absent or "-" (engine default).
+given() { local v; v=$(kv "$1" "$2"); [ "$v" = - ] && v=""; echo "$v"; }
 cal_p_full() {   # cal_p_full KEYS N
-  local fused="" spec=""
+  local fused="" opt=() v
   [ "$(kv fused_ops "$1")" = 1 ] && fused=--fused-ops
-  [ "$(kv spec_draft "$1")" != "-" ] && [ -n "$(kv spec_draft "$1")" ] && spec="--spec-draft $(kv spec_draft "$1")"
+  v=$(given spec_draft "$1"); [ -n "$v" ] && opt+=(--spec-draft "$v")
+  v=$(given spec_gamma "$1"); [ -n "$v" ] && opt+=(--spec-gamma "$v")
+  v=$(given attn_workspace_mb "$1"); [ -n "$v" ] && opt+=(--attn-workspace-mb "$v")
   # shellcheck disable=SC2086
   ms python -m bench.kv_probe --model "$(kv model "$1")" --max-running "$(kv max_running "$1")" \
-    --max-prefill-tokens "$(kv max_prefill_tokens "$1")" --cuda-graph-max-bs "$(kv graph_max_bs "$1")" $fused $spec \
+    --max-prefill-tokens "$(kv max_prefill_tokens "$1")" --cuda-graph-max-bs "$(kv graph_max_bs "$1")" $fused "${opt[@]}" \
     --out "$PARTS_DIR/p_full.$2.json"
 }
 # One offline run per item, each into its own CSV, then the median of the field over its rows.

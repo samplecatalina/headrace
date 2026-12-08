@@ -20,6 +20,11 @@ Every build with graphs on is listed under ``attempts``; the build without graph
 supplies the full pool. ``block_bytes``, ``free_bytes`` and ``peak_activation_bytes`` come
 from the profile of the build that supplied ``max_blocks``.
 
+The record names its configuration with the match keys of the calibration's ``p_full``
+entries (``bench/m10_plan.py``). ``spec_draft``, ``attn_workspace_mb`` and ``spec_gamma`` are
+recorded as given and null when the flag is left out (no draft, the engine's default workspace
+of 128 MiB, its default of 4 proposals per round), which is how the registry's ``-`` reads.
+
 With ``--spec-draft`` the pool is the target's, as the speculative engine sizes it (the
 draft's pool holds as many tokens); the target captures no decode graphs there, so
 ``graph_bytes`` is the sum over the graphs of a round: the draft's decode and first-step
@@ -52,6 +57,7 @@ DEFAULT_FRACTIONS = "0.95,0.90,0.85"
 
 FIELDS = (
     "kind", "model", "max_running", "max_prefill_tokens", "fused_ops", "spec_draft", "graph_max_bs",
+    "attn_workspace_mb", "spec_gamma",
     "max_blocks", "tokens", "tokens_usable", "graph_bytes", "startup_ok", "attempts",
     "block_bytes", "free_bytes", "peak_activation_bytes",
 )
@@ -89,11 +95,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--fused-ops", action="store_true", help="the fused operator path")
     ap.add_argument("--spec-draft", default=d.spec_draft, metavar="MODEL",
                     help="speculative engine with this draft model (a pinned size, or 'same')")
-    ap.add_argument("--spec-gamma", type=int, default=d.spec_gamma, help="proposals per round")
+    ap.add_argument("--spec-gamma", type=int, default=None,
+                    help=f"proposals per round (default {d.spec_gamma}; recorded as null when left out)")
     ap.add_argument("--cuda-graph-max-bs", type=int, default=d.cuda_graph_max_bs,
                     help="largest decode batch captured in a CUDA Graph (default: --max-running)")
     ap.add_argument("--attn-workspace-mb", type=int, default=d.attn_workspace_mb,
-                    help="FlashInfer scratch buffer in MiB (default 128)")
+                    help="FlashInfer scratch buffer in MiB (default 128; recorded as null when left out)")
     ap.add_argument("--block-backend", choices=BLOCK_BACKENDS, default=d.block_backend,
                     help="KV block bookkeeping: python (default) or cpp")
     ap.add_argument("--fractions", type=_fractions, default=DEFAULT_FRACTIONS,
@@ -141,7 +148,8 @@ def _construct(model, draft, args: argparse.Namespace, kv_pool_tokens: int | Non
     if draft is None:
         return Engine(model, **kw)
     kw.pop("cuda_graph_max_bs")
-    return SpecEngine(model, draft, gamma=args.spec_gamma, cuda_graph_max_bs=args.cuda_graph_max_bs, **kw)
+    gamma = _engine_defaults().spec_gamma if args.spec_gamma is None else args.spec_gamma
+    return SpecEngine(model, draft, gamma=gamma, cuda_graph_max_bs=args.cuda_graph_max_bs, **kw)
 
 
 def _release(after_failure: bool = False) -> None:
@@ -251,6 +259,8 @@ def probe(args: argparse.Namespace, model, draft) -> dict:
         spec_draft=args.spec_draft,
         # What the engine captures up to: --cuda-graph-max-bs, or --max-running without it.
         graph_max_bs=args.cuda_graph_max_bs or args.max_running,
+        attn_workspace_mb=args.attn_workspace_mb,
+        spec_gamma=args.spec_gamma,
         max_blocks=prof["max_blocks"],
         tokens=tokens,
         tokens_usable=tokens_usable,
