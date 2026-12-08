@@ -16,3 +16,6 @@ aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4  Qwen/Qwen3-8B 
 169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5  Qwen/Qwen3-1.7B  70d244cc86ccca08cf5af4e1e306ecf908b1ad5e  model-00001-of-00002.safetensors
 912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9  Qwen/Qwen3-1.7B  70d244cc86ccca08cf5af4e1e306ecf908b1ad5e  model-00002-of-00002.safetensors
 aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4  Qwen/Qwen3-1.7B  70d244cc86ccca08cf5af4e1e306ecf908b1ad5e  tokenizer.json
+# EAGLE-3 draft heads for Qwen3-8B (bench/sglang_spec.py EAGLE3_HEADS), served by sglang only.
+ecb97f905a72f1d3d0a0a2c8ddd969cb9dfb379cddb8bf178d3953fc6226ba4f  Tengyunw/qwen3_8b_eagle3  2a1059d51f622b8cad7d7d72840153ffea5488a0  pytorch_model.bin
+048b9c4ada5fc26a7fe35086446f6013bb91ab9336c49ea38e519cffed43fe74  AngelSlim/Qwen3-8B_eagle3  9629dfce7a4a10564dd48d3e5485c3976095653c  pytorch_model.bin

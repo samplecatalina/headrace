@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# M10's opening steps on one H800 instance, as stages of autodl/m10_chain.sh (each also runs alone).
+#
+#   bash autodl/m10_0.sh check        preflight, every environment against its reference, and the
+#                                     boot itself: HEAD is autodl/m10_manifest's commit, the work
+#                                     tree is clean, the image name is the manifest's
+#   bash autodl/m10_0.sh anchors      the correctness anchors before anything is measured: the
+#                                     batched engine on both bookkeeping backends, both operator
+#                                     paths (0.6B; speculative case on the 8B target), and the
+#                                     unit tests of the M10 tools
+#   bash autodl/m10_0.sh rehearse     every piece's script with its reduced parameters
+#                                     (REHEARSAL=1, example calibration); a piece that fails is
+#                                     marked so that the chain skips its real run at this commit
+#   bash autodl/m10_0.sh calibrate    the constants the workloads are sized from, as registered in
+#                                     autodl/m10_calib.tsv, into results/h800/m10_0_calibration.json
+#   bash autodl/m10_0.sh pybench      the same pure-Python micro-benchmark under each interpreter
+#                                     present (this engine's, and a distribution-built python3.12
+#                                     if installed), into results/h800/m10_0_pybench.json
+#
+# Every algorithm here is fixed in advance: the workload parameters follow from the calibration
+# through bench/m10_plan.py and are never adjusted by hand. DRY=1 expands without running.
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=autodl/m10_lib.sh
+source "$HERE/m10_lib.sh"
+CMD=${1:-}
+PIECE_DIR=${PIECE_DIR:-$HERE}
+PIECES=${PIECES:-"m10_1 m10_2 m10_3 m10_4 m10_5 m10_6 m10_7 m10_8 m10_9 m10_10 m10_11 m10_12"}
+REGISTRY=${REGISTRY:-$HERE/m10_calib.tsv}
+LOG=$LOGS/m10_0_${CMD:-none}_$(date +%Y%m%dT%H%M%S).log
+exec > >(tee -a "$LOG") 2>&1
+
+# ---------------------------------------------------------------- check
+manifest_check() {
+  local want img
+  want=$(manifest head); img=$(manifest image)
+  if [ -z "$want" ]; then
+    [ -n "$DRY" ] && { echo "  manifest has no head commit yet (allowed in a dry run)"; return 0; }
+    echo "  autodl/m10_manifest names no head commit"; return 1
+  fi
+  [ "$(head_commit)" = "$(git -C "$REPO" rev-parse "$want^{commit}" 2>/dev/null)" ] || { echo "  HEAD $(head_commit) is not the manifest's $want"; return 1; }
+  [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] || { echo "  the work tree has uncommitted changes"; return 1; }
+  [ -z "$img" ] || [ "${MINISERVE_IMAGE_ID:-}" = "$img" ] || { echo "  image ${MINISERVE_IMAGE_ID:-unset}, manifest says $img (echo $img > \$DATA/IMAGE_ID)"; return 1; }
+  local r; for r in gate_ref inject_ref; do
+    want=$(manifest "$r"); [ -z "$want" ] && continue
+    git -C "$REPO" cat-file -e "$want^{commit}" 2>/dev/null || { echo "  $r $want is not in the repository (bundle)"; return 1; }
+  done
+  echo "  HEAD $(git -C "$REPO" rev-parse --short HEAD) as in the manifest, clean, image ${MINISERVE_IMAGE_ID:-unset}"
+}
+do_check() {
+  m9_preflight sglang-v0.5.10 minisgl-9a91cfa genai-bench-0.0.5
+  must "manifest" manifest_check
+}
+
+# ---------------------------------------------------------------- anchors
+# anchor NAME ENV... -- PYTEST_ARGS...: a pytest run that must pass with nothing skipped.
+anchor() {
+  local name=$1; shift
+  local envs=() alog=$LOGS/m10_0_anchor_$name.log
+  while [ "$1" != "--" ]; do envs+=("$1"); shift; done; shift
+  [ -n "$DRY" ] && { ms env "${envs[@]}" python -m pytest -q -s -p no:cacheprovider "$@"; return 0; }
+  ms env "${envs[@]}" python -m pytest -q -s -p no:cacheprovider "$@" > "$alog" 2>&1; local rc=$?
+  grep -E "passed|failed|skipped|^E " "$alog" | tail -3
+  [ $rc -eq 0 ] && ! grep -qE " failed| skipped" "$alog"
+}
+do_anchors() {
+  must "anchor: engine, python bookkeeping" anchor engine_python MINISERVE_BLOCK_BACKEND=python -- tests/test_engine.py
+  must "anchor: engine, C++ bookkeeping" anchor engine_cpp MINISERVE_BLOCK_BACKEND=cpp -- tests/test_engine.py
+  must "anchor: both operator paths, 0.6B" anchor fused_06b MINISERVE_SPEC_ANCHOR_TARGET=0.6B -- tests/test_fused.py
+  must "anchor: fused speculative case, 8B target" anchor fused_8b MINISERVE_SPEC_ANCHOR_TARGET=8B -- tests/test_fused.py
+  must "M10 tools" anchor tools PYTHONHASHSEED=0 -- tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py
+}
+
+# ---------------------------------------------------------------- rehearse
+do_rehearse() {
+  local p s rc failed=()
+  for p in $PIECES; do
+    s=$PIECE_DIR/$p.sh
+    [ -f "$s" ] || { el "rehearsal $p: no script $s"; continue; }
+    el "rehearsal $p"
+    REHEARSAL=1 SELFSTOP="" bash "$s" > "$LOGS/m10_0_rehearsal_$p.out" 2>&1; rc=$?
+    tail -1 "$LOGS/m10_0_rehearsal_$p.out"
+    if [ $rc -ne 0 ]; then failed+=("$p"); skip_stage "$p" "rehearsal failed (exit $rc, $LOGS/m10_0_rehearsal_$p.out)"; fi
+  done
+  el "rehearsal: ${#failed[@]} piece(s) failed${failed[*]:+: ${failed[*]}}"
+  # Without a gate no later number can be trusted (the gate decides whether the code regressed).
+  [[ " ${failed[*]} " != *" m10_1 "* ]]
+}
+
+# ---------------------------------------------------------------- calibrate
+PARTS_DIR=$DATA/m10_calib_parts
+kv() { echo "$2" | tr ',' '\n' | sed -n "s/^$1=//p"; }   # kv KEY "k=v,k=v": one value
+cal_p_full() {   # cal_p_full KEYS N
+  local fused="" spec=""
+  [ "$(kv fused_ops "$1")" = 1 ] && fused=--fused-ops
+  [ "$(kv spec_draft "$1")" != "-" ] && [ -n "$(kv spec_draft "$1")" ] && spec="--spec-draft $(kv spec_draft "$1")"
+  # shellcheck disable=SC2086
+  ms python -m bench.kv_probe --model "$(kv model "$1")" --max-running "$(kv max_running "$1")" \
+    --max-prefill-tokens "$(kv max_prefill_tokens "$1")" --cuda-graph-max-bs "$(kv graph_max_bs "$1")" $fused $spec \
+    --out "$PARTS_DIR/p_full.$2.json"
+}
+# One offline run per item, each into its own CSV, then the median of the field over its rows.
+cal_offline() {   # cal_offline KIND N FIELD SETS ARGS...
+  local kind=$1 n=$2 field=$3 sets=$4; shift 4
+  local out=m10_0_cal_${kind}_$n set=() k
+  ms python -m bench.offline "$@" --warmup-min-s 30 --results-dir "$RESULTS" --out "$out" || return 1
+  for k in ${sets//,/ }; do set+=(--set "$k"); done
+  if [ -n "$DRY" ]; then echo "DRY: python3 -m bench.m10_plan part --kind $kind --csv $RESULTS/$out.csv --field $field ${set[*]}"; return 0; fi
+  (cd "$REPO" && python3 -m bench.m10_plan part --kind "$kind" --csv "$RESULTS/$out.csv" --field "$field" "${set[@]}" --out "$PARTS_DIR/$kind.$n.json")
+}
+cal_decode() {   # model, fused_ops, batch: unique prompts of 128 tokens, 256 out, all at once, full pool
+  local b fused=""; b=$(kv batch "$1"); [ "$(kv fused_ops "$1")" = 1 ] && fused=--fused-ops
+  # shellcheck disable=SC2086
+  cal_offline decode_step_ms "$2" decode_step_ms "$1" --model "$(kv model "$1")" $fused --workload unique \
+    --groups "$b" --per-group 1 --prefix-len 96 --suffix-len 32 --output-len 256 --max-running "$b" --cuda-graph-max-bs "$b" --rounds 3
+}
+cal_prefill() {  # model, fused_ops, prompt_len: one request, one token out, five times
+  local l fused=""; l=$(kv prompt_len "$1"); [ "$(kv fused_ops "$1")" = 1 ] && fused=--fused-ops
+  # shellcheck disable=SC2086
+  cal_offline prefill_ms "$2" ttft_p50_ms "$1" --model "$(kv model "$1")" $fused --workload unique --groups 1 --per-group 1 \
+    --prefix-len "$((l - 32))" --suffix-len 32 --output-len 1 --max-running 1 --max-prefill-tokens "$((l > 8192 ? l : 8192))" --rounds 5
+}
+cal_capacity() { # name + the registering piece's workload arguments: everything at once, requests / span
+  # shellcheck disable=SC2086
+  cal_offline capacity "$2" requests/span_s "$1" $3 --arrival-rate 0 --rounds 3
+}
+cal_engine() {
+  local name; name=$(kv name "$1")
+  case $name in
+    sglang)
+      # shellcheck disable=SC2086
+      start_sglang "$LOGS/m10_0_cal_sglang.log" --model-path "$(model_dir "$(kv model "$1")")" $3 || return 1
+      if [ -n "$DRY" ]; then echo "DRY: curl /get_server_info -> max_total_num_tokens"; stop_server; return 0; fi
+      curl -sf "http://127.0.0.1:$PORT/get_server_info" | python3 -c '
+import json, sys
+info = json.load(sys.stdin)
+print(json.dumps({"kind": "engine", "name": "sglang", "model": sys.argv[1],
+                  "max_total_num_tokens": info["max_total_num_tokens"], "from": "sglang /get_server_info"}))' \
+        "$(kv model "$1")" > "$PARTS_DIR/engine.$2.json"; local rc=$?
+      stop_server; return $rc;;
+    minisgl)
+      # shellcheck disable=SC2086
+      in_env minisgl-9a91cfa env PYTHONPATH="$REPO" python -m bench.blueprint probe --model "$(kv model "$1")" $3 --out "$PARTS_DIR/engine.$2.json" || return 1
+      [ -n "$DRY" ] && return 0
+      # The probe reports one model's pool; the registry names which model, so it is added here.
+      python3 -c 'import json, sys; p = json.load(open(sys.argv[1])); p.setdefault("model", sys.argv[2]); json.dump(p, open(sys.argv[1], "w"))' \
+        "$PARTS_DIR/engine.$2.json" "$(kv model "$1")";;
+    *) el "unknown engine $name"; return 1;;
+  esac
+}
+cal_l2() {
+  [ -n "$DRY" ] && { dry ms python -c "torch.cuda.get_device_properties(0).L2_cache_size -> $PARTS_DIR/l2_bytes.$1.json"; return 0; }
+  ms python -c 'import json, torch; print(json.dumps({"kind": "l2_bytes", "value": torch.cuda.get_device_properties(0).L2_cache_size}))' \
+    > "$PARTS_DIR/l2_bytes.$1.json"
+}
+do_calibrate() {
+  [ -f "$REGISTRY" ] || { el "no registry $REGISTRY"; exit 1; }
+  rm -rf "$PARTS_DIR"; mkdir -p "$PARTS_DIR"
+  local n=0 kind keys by args
+  while IFS=$'\t' read -r kind keys by args; do
+    case $kind in ''|'#'*) continue;; esac
+    n=$((n + 1))
+    case $kind in
+      p_full) step "p_full $keys ($by)" cal_p_full "$keys" "$n";;
+      decode_step_ms) step "decode step $keys ($by)" cal_decode "$keys" "$n";;
+      prefill_ms) step "prefill $keys ($by)" cal_prefill "$keys" "$n";;
+      capacity) step "capacity $keys ($by)" cal_capacity "$keys" "$n" "$args";;
+      engine) step "engine $keys ($by)" cal_engine "$keys" "$n" "$args";;
+      l2_bytes) step "L2 size ($by)" cal_l2 "$n";;
+      pybench) step "interpreters ($by)" do_pybench;;
+      *) el "unknown kind $kind in $REGISTRY"; FAILED+=("registry: $kind");;
+    esac
+  done < "$REGISTRY"
+  # An item that failed only fails the pieces that need it (they stop at plan); the calibration
+  # file is still written, and `check` lists what is missing. Only a failed assembly fails the stage.
+  [ ${#FAILED[@]} -gt 0 ] && el "calibration items that failed: ${FAILED[*]}"
+  FAILED=()
+  local meta=(--meta "instance=$MINISERVE_INSTANCE" --meta "commit=$(head_commit)" --meta "boot_id=$(boot_id)" --meta "created=$(date -Is)")
+  if [ -n "$DRY" ]; then echo "DRY: python3 -m bench.m10_plan assemble --parts $PARTS_DIR --out $RESULTS/m10_0_calibration.json ${meta[*]}"; return; fi
+  must "assemble" bash -c "cd '$REPO' && python3 -m bench.m10_plan assemble --parts '$PARTS_DIR' --out '$RESULTS/m10_0_calibration.json' ${meta[*]}"
+  step "every registered item present" bash -c "cd '$REPO' && python3 -m bench.m10_plan check --calib '$RESULTS/m10_0_calibration.json' --registry '$REGISTRY'"
+}
+
+# ---------------------------------------------------------------- pybench
+do_pybench() {
+  local interps=() judge="" py
+  py=$(readlink -f /opt/venv/bin/python 2>/dev/null || echo /opt/venv/bin/python)
+  interps+=(--interp "venv=$py")
+  # A distribution-built python3.12 (deadsnakes, installed in the no-GPU session), if present and
+  # not the same binary.
+  if [ -x /usr/bin/python3.12 ] && [ "$(readlink -f /usr/bin/python3.12)" != "$py" ]; then
+    interps+=(--interp "distro=/usr/bin/python3.12"); judge="--judge venv/distro"
+  fi
+  # shellcheck disable=SC2086
+  ms python3 -I "$REPO/bench/pybench.py" compare "${interps[@]}" --rounds 5 $judge --out "$RESULTS/m10_0_pybench.json" || return 1
+  [ -n "$DRY" ] && return 0
+  python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(json.dumps({"kind": "pybench", "file": sys.argv[1], "ratios": d.get("ratios"), "verdict": (d.get("judge") or {}).get("verdict")}))' \
+    "$RESULTS/m10_0_pybench.json" > "$PARTS_DIR/pybench.json"
+}
+
+mkdir -p "$PARTS_DIR"
+case $CMD in
+  check) do_check;;
+  anchors) do_anchors;;
+  rehearse) step "rehearsal of every piece" do_rehearse;;
+  calibrate) do_calibrate;;
+  pybench) step "interpreters" do_pybench;;
+  *) el "usage: bash autodl/m10_0.sh check|anchors|rehearse|calibrate|pybench"; exit 2;;
+esac
+finish

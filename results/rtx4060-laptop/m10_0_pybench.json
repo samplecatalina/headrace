@@ -1,0 +1,363 @@
+{
+  "created": "2026-12-06T00:30:48+00:00",
+  "rounds": 5,
+  "scale": 1.0,
+  "iterations": {
+    "block_tables": 800000,
+    "dict_churn": 650000,
+    "sort_tuples": 50000,
+    "kwargs_calls": 1500000,
+    "int_arith": 1600000,
+    "listcomp_sum": 200000
+  },
+  "interps": {
+    "U": "/usr/bin/python3.12",
+    "P3": "/home/ryzen/.local/share/uv/python/cpython-3.12.3-linux-x86_64-gnu/bin/python3.12",
+    "P12": "/home/ryzen/.local/share/uv/python/cpython-3.12.12-linux-x86_64-gnu/bin/python3.12"
+  },
+  "order": [
+    [
+      "U",
+      "P3",
+      "P12"
+    ],
+    [
+      "P12",
+      "P3",
+      "U"
+    ],
+    [
+      "U",
+      "P3",
+      "P12"
+    ],
+    [
+      "P12",
+      "P3",
+      "U"
+    ],
+    [
+      "U",
+      "P3",
+      "P12"
+    ]
+  ],
+  "kernels": {
+    "U": {
+      "block_tables": {
+        "ns_per_iter": [
+          289.6617875,
+          230.905105,
+          229.2412225,
+          259.26310375,
+          234.562735
+        ],
+        "median": 234.562735,
+        "range": 0.2575880819261423
+      },
+      "dict_churn": {
+        "ns_per_iter": [
+          302.70761846153846,
+          287.2338184615385,
+          295.1007507692308,
+          313.04738153846154,
+          298.52288
+        ],
+        "median": 298.52288,
+        "range": 0.08647097025502053
+      },
+      "sort_tuples": {
+        "ns_per_iter": [
+          4111.89554,
+          3914.08236,
+          3558.22392,
+          4456.3247,
+          3743.27548
+        ],
+        "median": 3914.08236,
+        "range": 0.22945372564924776
+      },
+      "kwargs_calls": {
+        "ns_per_iter": [
+          115.62196133333333,
+          126.84863733333333,
+          119.74424266666666,
+          132.362738,
+          117.36100533333334
+        ],
+        "median": 119.74424266666666,
+        "range": 0.13980443897639536
+      },
+      "int_arith": {
+        "ns_per_iter": [
+          119.2966,
+          136.883935,
+          118.203226875,
+          130.788326875,
+          120.889255
+        ],
+        "median": 120.889255,
+        "range": 0.15452744848994238
+      },
+      "listcomp_sum": {
+        "ns_per_iter": [
+          1023.35895,
+          1038.6913,
+          970.66512,
+          1017.777445,
+          1238.26297
+        ],
+        "median": 1023.35895,
+        "range": 0.2614897245976106
+      }
+    },
+    "P3": {
+      "block_tables": {
+        "ns_per_iter": [
+          340.13525875,
+          292.49930625,
+          316.9904975,
+          302.08295125,
+          347.9977425
+        ],
+        "median": 316.9904975,
+        "range": 0.17507917962114936
+      },
+      "dict_churn": {
+        "ns_per_iter": [
+          384.48287846153846,
+          336.52088,
+          417.9379,
+          337.0133969230769,
+          392.39137846153847
+        ],
+        "median": 384.48287846153846,
+        "range": 0.2117572057454947
+      },
+      "sort_tuples": {
+        "ns_per_iter": [
+          3926.09908,
+          3779.76122,
+          3872.6381,
+          3676.11052,
+          4195.64312
+        ],
+        "median": 3872.6381,
+        "range": 0.13415469935081192
+      },
+      "kwargs_calls": {
+        "ns_per_iter": [
+          152.46075466666667,
+          139.34334333333334,
+          166.32927866666665,
+          153.20272466666665,
+          148.320638
+        ],
+        "median": 152.46075466666667,
+        "range": 0.17700250397116393
+      },
+      "int_arith": {
+        "ns_per_iter": [
+          170.83026875,
+          186.745226875,
+          213.324714375,
+          192.531705,
+          173.557744375
+        ],
+        "median": 186.745226875,
+        "range": 0.22755304826850628
+      },
+      "listcomp_sum": {
+        "ns_per_iter": [
+          1143.19743,
+          1152.8361,
+          1273.010165,
+          1297.180855,
+          1128.333585
+        ],
+        "median": 1152.8361,
+        "range": 0.14646251101956295
+      }
+    },
+    "P12": {
+      "block_tables": {
+        "ns_per_iter": [
+          246.52526125,
+          240.63606375,
+          246.08821,
+          257.18949875,
+          227.6680475
+        ],
+        "median": 246.08821,
+        "range": 0.11996288343110782
+      },
+      "dict_churn": {
+        "ns_per_iter": [
+          289.12642923076925,
+          279.54004769230767,
+          279.80647230769233,
+          324.35249846153846,
+          304.90240923076925
+        ],
+        "median": 289.12642923076925,
+        "range": 0.15499257846629882
+      },
+      "sort_tuples": {
+        "ns_per_iter": [
+          3037.47606,
+          3006.92376,
+          2992.88912,
+          3114.65186,
+          2909.23534
+        ],
+        "median": 3006.92376,
+        "range": 0.06831450891192524
+      },
+      "kwargs_calls": {
+        "ns_per_iter": [
+          110.960006,
+          118.324102,
+          107.79357,
+          121.76296,
+          112.433674
+        ],
+        "median": 112.433674,
+        "range": 0.12424560634743649
+      },
+      "int_arith": {
+        "ns_per_iter": [
+          127.55493,
+          132.899218125,
+          122.022905,
+          131.53955,
+          133.40003125
+        ],
+        "median": 131.53955,
+        "range": 0.08649205695169261
+      },
+      "listcomp_sum": {
+        "ns_per_iter": [
+          979.771235,
+          915.121215,
+          971.62434,
+          966.446525,
+          942.66025
+        ],
+        "median": 966.446525,
+        "range": 0.06689456511833393
+      }
+    }
+  },
+  "checksums": {
+    "U": {
+      "block_tables": 1007587500,
+      "dict_churn": 327506432,
+      "sort_tuples": 1603125,
+      "kwargs_calls": 193895600,
+      "int_arith": 110529386,
+      "listcomp_sum": 320000000
+    },
+    "P3": {
+      "block_tables": 1007587500,
+      "dict_churn": 327506432,
+      "sort_tuples": 1603125,
+      "kwargs_calls": 193895600,
+      "int_arith": 110529386,
+      "listcomp_sum": 320000000
+    },
+    "P12": {
+      "block_tables": 1007587500,
+      "dict_churn": 327506432,
+      "sort_tuples": 1603125,
+      "kwargs_calls": 193895600,
+      "int_arith": 110529386,
+      "listcomp_sum": 320000000
+    }
+  },
+  "checksums_agree": true,
+  "interpreters": {
+    "U": {
+      "version": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+      "executable": "/usr/bin/python3.12",
+      "implementation": "CPython",
+      "compiler": "GCC 13.3.0",
+      "sysconfig": {
+        "CONFIG_ARGS": "'--enable-shared' '--prefix=/usr' '--libdir=/usr/lib/x86_64-linux-gnu' '--enable-ipv6' '--enable-loadable-sqlite-extensions' '--with-dbmliborder=bdb:gdbm' '--with-computed-gotos' '--without-ensurepip' '--with-system-expat' '--with-dtrace' '--with-ssl-default-suites=openssl' '--with-wheel-pkg-dir=/usr/share/python-wheels/' 'MKDIR_P=/bin/mkdir -p' 'CC=x86_64-linux-gnu-gcc'",
+        "PY_CFLAGS": "-fno-strict-overflow -Wsign-compare -DNDEBUG -g -O2 -Wall",
+        "PY_CFLAGS_NODIST": "-Wdate-time -D_FORTIFY_SOURCE=3 -g -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer   -fstack-protector -fstack-clash-protection -Wformat -Werror=format-security -fcf-protection   -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden  -I../Include/internal",
+        "Py_ENABLE_SHARED": 1,
+        "LDFLAGS": "-Wl,-Bsymbolic-functions  -Wl,-z,relro -g -fwrapv -O2   ",
+        "CC": "x86_64-linux-gnu-gcc"
+      }
+    },
+    "P3": {
+      "version": "3.12.3 (main, Apr 15 2024, 18:25:56) [Clang 17.0.6 ]",
+      "executable": "/home/ryzen/.local/share/uv/python/cpython-3.12.3-linux-x86_64-gnu/bin/python3.12",
+      "implementation": "CPython",
+      "compiler": "Clang 17.0.6 ",
+      "sysconfig": {
+        "CONFIG_ARGS": "'--build=x86_64-unknown-linux-gnu' '--host=x86_64-unknown-linux-gnu' '--prefix=/install' '--with-openssl=/tools/deps' '--with-system-expat' '--with-system-libmpdec' '--without-ensurepip' '--with-readline=editline' '--enable-shared' '--enable-optimizations' '--enable-bolt' '--with-lto' '--with-build-python=/tools/host/bin/python3.12' '--with-dbmliborder=bdb' 'build_alias=x86_64-unknown-linux-gnu' 'host_alias=x86_64-unknown-linux-gnu' 'CC=clang' 'CFLAGS= -fPIC ' 'LDFLAGS= -Wl,--exclude-libs,ALL -LModules/_hacl' 'CPPFLAGS= -fPIC '",
+        "PY_CFLAGS": "-fno-strict-overflow -Wsign-compare -Wunreachable-code -DNDEBUG -g -O3 -Wall -fPIC",
+        "PY_CFLAGS_NODIST": "-flto=thin -g -fno-pie -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-instr-use=code.profclangd -I./Include/internal",
+        "Py_ENABLE_SHARED": 1,
+        "LDFLAGS": "-Wl,--exclude-libs,ALL -LModules/_hacl",
+        "CC": "cc -pthread"
+      }
+    },
+    "P12": {
+      "version": "3.12.12 (main, Jan 27 2026, 23:58:14) [Clang 21.1.4 ]",
+      "executable": "/home/ryzen/.local/share/uv/python/cpython-3.12.12-linux-x86_64-gnu/bin/python3.12",
+      "implementation": "CPython",
+      "compiler": "Clang 21.1.4 ",
+      "sysconfig": {
+        "CONFIG_ARGS": "'--build=x86_64-unknown-linux-gnu' '--host=x86_64-unknown-linux-gnu' '--prefix=/install' '--with-openssl=/tools/deps' '--with-system-expat' '--with-system-libmpdec' '--without-ensurepip' '--with-readline=editline' '--enable-static-libpython-for-interpreter' '--enable-shared' '--enable-optimizations' '--enable-bolt' '--with-lto' '--with-build-python=/tools/host/bin/python3.12' '--with-dbmliborder=bdb' 'build_alias=x86_64-unknown-linux-gnu' 'host_alias=x86_64-unknown-linux-gnu' 'PKG_CONFIG=pkg-config --static' 'PKG_CONFIG_PATH=/tools/deps/share/pkgconfig:/tools/deps/lib/pkgconfig' 'CC=clang' 'CFLAGS=-O3 -fPIC ' 'LDFLAGS= -Wl,--exclude-libs,ALL -LModules/_hacl' 'CPPFLAGS=-O3 -fPIC ' 'PROFILE_TASK=-m test --pgo'",
+        "PY_CFLAGS": "-fno-strict-overflow -Wsign-compare -Wunreachable-code -DNDEBUG -g -O3 -Wall -O3 -fPIC",
+        "PY_CFLAGS_NODIST": "-flto=thin -g -fno-pie -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-instr-use=/build/Python-3.12.12/code.profclangd -I./Include/internal",
+        "Py_ENABLE_SHARED": 1,
+        "LDFLAGS": "-Wl,--exclude-libs,ALL -LModules/_hacl",
+        "CC": "cc -pthread"
+      }
+    }
+  },
+  "host": {
+    "cpu_count": 32,
+    "cgroup_cpu_max": "max 100000",
+    "cpu_model": "AMD Ryzen 9 7945HX with Radeon Graphics",
+    "cpu_mhz_mean": 2495.261,
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39"
+  },
+  "ratios": {
+    "P3/U": 1.2500519496282632,
+    "P12/U": 0.9538551837088332
+  },
+  "kernel_ratios": {
+    "P3/U": {
+      "block_tables": 1.351410306074407,
+      "dict_churn": 1.2879511227465663,
+      "sort_tuples": 0.9894115002730807,
+      "kwargs_calls": 1.2732199166441205,
+      "int_arith": 1.5447628234204933,
+      "listcomp_sum": 1.1265217351155232
+    },
+    "P12/U": {
+      "block_tables": 1.0491360019314235,
+      "dict_churn": 0.9685235156205423,
+      "sort_tuples": 0.7682321125199829,
+      "kwargs_calls": 0.938948474650116,
+      "int_arith": 1.0880995999189504,
+      "listcomp_sum": 0.9443866445883918
+    }
+  },
+  "judge": {
+    "num": "P12",
+    "den": "U",
+    "ratio": 0.9538551837088332,
+    "max_range": 0.2614897245976106,
+    "verdict": "noisy",
+    "thresholds": {
+      "interpreter": 1.4,
+      "both": 1.15,
+      "noise_range": 0.05
+    }
+  }
+}

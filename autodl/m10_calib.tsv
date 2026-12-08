@@ -1,0 +1,12 @@
+# Calibration items for M10, one per line: kind<TAB>key=value,...<TAB>registered by<TAB>[arguments]
+# Kinds and keys (autodl/m10_0.sh calibrate measures them; bench/m10_plan.py reads them):
+#   p_full          model, max_running, max_prefill_tokens, fused_ops (0/1), spec_draft (- = none), graph_max_bs
+#   decode_step_ms  model, fused_ops, batch
+#   prefill_ms      model, fused_ops, prompt_len
+#   capacity        name; arguments: the workload flags of bench/offline.py
+#   engine          name (sglang | minisgl), model; arguments: the server or harness flags, no pool size
+#   l2_bytes        -
+#   pybench         -
+p_full	model=0.6B,max_running=256,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=256	m10_0
+l2_bytes	-	m10_0
+pybench	-	m10_0

@@ -26,6 +26,14 @@ writes rows in the same shape as ``bench/offline.py`` writes its own, and
 ``table`` puts the two arms side by side with the record of what was aligned
 between them and what could not be.
 
+A fourth mode, in the blueprint image, runs no workload:
+
+    python -m bench.blueprint probe --model 0.6B --out PART.json        # the blueprint image
+
+``probe`` builds mini-sglang's engine as ``run`` does but without a pool size,
+so that it sizes the pool itself from the free memory, and records the pool
+it chose; that is the full pool to match this engine's against.
+
 What cannot be aligned is recorded rather than hidden: the two engines page the
 KV cache differently (16 tokens per block here, 1 per page there), so the pool
 is matched on tokens, not on blocks.
@@ -336,6 +344,59 @@ def engine_readback(llm, a) -> dict:
     }
 
 
+# --------------------------------------------------------------------------- probe
+
+
+def probe(argv: list[str]) -> int:
+    """The pool mini-sglang sizes for itself: its engine built with ``run``'s settings and no
+    ``num_page_override`` (it then takes ``memory_ratio`` of the free memory it finds at start,
+    less the weights), read back off the engine objects. No workload runs."""
+    import torch
+    from minisgl.llm import LLM
+
+    from miniserve.model.weights import model_path, spec_for
+
+    ap = argparse.ArgumentParser(prog="bench.blueprint probe")
+    ap.add_argument("--out", required=True, help="write the JSON record here (it is printed as well)")
+    ap.add_argument("--model", default="0.6B", help="a pinned size (0.6B, 1.7B, 8B)")
+    ap.add_argument("--max-running", type=int, default=ALIGNED["max_running"])
+    ap.add_argument("--cuda-graph-max-bs", type=int, default=ALIGNED["cuda_graph_max_bs"])
+    ap.add_argument("--max-prefill-tokens", type=int, default=ALIGNED["prefill_budget"])
+    ap.add_argument("--attention-backend", default="fi")
+    a = ap.parse_args(argv)
+
+    # Before anything reaches the GPU: the pool is sized from the memory nothing else holds.
+    sidecar.preflight()
+    llm = LLM(
+        str(model_path(spec_for(a.model), download=False)),
+        dtype=torch.bfloat16,
+        max_running_req=a.max_running,
+        cuda_graph_max_bs=a.cuda_graph_max_bs,
+        max_extend_tokens=a.max_prefill_tokens,
+        attention_backend=a.attention_backend,
+        cache_type="radix",
+        page_size=1,
+    )
+    eff = engine_readback(llm, a)
+    rec = {
+        "kind": "engine",
+        "name": "minisgl",
+        "tokens": eff["num_pages"] * eff["page_size"],
+        "num_pages": eff["num_pages"],
+        "page_size": eff["page_size"],
+        "max_running": eff["max_running"],
+        "from": "bench.blueprint probe",
+    }
+    parent = os.path.dirname(a.out)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(a.out, "w") as f:
+        json.dump(rec, f, indent=2)
+        f.write("\n")
+    print(json.dumps(rec), flush=True)
+    return 0
+
+
 def pct(xs: list[float], q: float) -> float:
     xs = sorted(xs)
     k = (len(xs) - 1) * q / 100
@@ -418,7 +479,7 @@ def table(argv: list[str]) -> int:
     return 0
 
 
-MODES = {"dump": dump, "run": run, "table": table}
+MODES = {"dump": dump, "run": run, "table": table, "probe": probe}
 
 
 def main() -> int:

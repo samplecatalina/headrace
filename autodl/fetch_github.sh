@@ -4,10 +4,10 @@
 # platform's proxy ran at about 70 KB/s; a public file proxy at about 2 MB/s per connection.
 #
 #   bash autodl/fetch_github.sh URL SHA256 OUT_DIR
-# PROXY (https://gh-proxy.com/), PARTS (8).
+# PROXY (https://gh-proxy.com/; set it empty to fetch URL directly, e.g. from a model mirror), PARTS (8).
 set -uo pipefail
 url=$1 want=$2 out=$3
-PROXY=${PROXY:-https://gh-proxy.com/} PARTS=${PARTS:-8}
+PROXY=${PROXY-https://gh-proxy.com/} PARTS=${PARTS:-8}
 name=$(basename "${url%%\?*}"); name=${name//%2B/+}
 mkdir -p "$out" && cd "$out" || exit 1
 if [ -s "$name" ] && [ "$(sha256sum "$name" | cut -d' ' -f1)" = "$want" ]; then echo "  $name: already here"; exit 0; fi

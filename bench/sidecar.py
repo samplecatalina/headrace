@@ -344,7 +344,9 @@ def build_environment() -> dict:
     the instance; empty when nobody did), the machine (``MINISERVE_INSTANCE``: on a rented
     instance its label, because absolute numbers are only comparable within one instance), and
     the hash of the running interpreter's package list. ``MINISERVE_ENV_REF`` names the reference
-    package list this environment was checked against, when a job script did that check."""
+    package list this environment was checked against, when a job script did that check.
+    ``MINISERVE_GATE`` is the merge-gate verdict of the session, set by the job chain so that every
+    later run records it (empty when no gate ran)."""
     lock = Path(__file__).resolve().parents[1] / "uv.lock"
     return dict(
         uv_lock_sha256=hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else "",
@@ -354,6 +356,7 @@ def build_environment() -> dict:
         instance=os.environ.get("MINISERVE_INSTANCE", ""),
         python_env_sha256=hashlib.sha256("\n".join(python_packages()).encode()).hexdigest(),
         python_env_ref=os.environ.get("MINISERVE_ENV_REF", ""),
+        gate=os.environ.get("MINISERVE_GATE", ""),
     )
 
 

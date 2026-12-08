@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Static checks of the M10 job scripts and tools, on a workstation: no container, no GPU, no torch.
+#
+#   bash autodl/static_check.sh          REQUIRE_ALL=1 also requires every piece script m10_1 ... m10_12
+#
+#   1. bash -n on every M10 shell script
+#   2. shellcheck (warnings and errors): zero findings on the M10 scripts; on the older scripts M10
+#      changed, no more findings than at BASE
+#   3. ruff: zero findings on the M10 Python files; on the older files M10 changed, no more than at BASE
+#   4. py_compile of the same Python files with the system python3.12
+#   5. the standard-library unit tests (tests/test_m10_plan.py, tests/test_pybench.py) under the system
+#      python, without the repository's conftest (which imports torch)
+#   6. dry expansion (DRY=1, example calibration) of the chain, of m10_0.sh's steps and of every
+#      piece script that exists
+#   7. resumption: a dry chain over stand-in pieces in which one piece fails, run twice; the second
+#      run must redo only that piece, and the first run's partial file must be in quarantine
+# The linters come through uvx at pinned versions; they are workstation tools, not dependencies.
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/.." && pwd)
+cd "$REPO" || exit 1
+# shellcheck source=autodl/lib.sh
+source "$HERE/lib.sh"
+BASE=${BASE:-v1.4-m9}
+SHELLCHECK=(uvx -q --from shellcheck-py==0.10.0.1 shellcheck -x -S warning)
+RUFF=(uvx -q ruff@0.9.10 check --no-cache)
+PYTEST=(uvx -q --python 3.12 --from pytest==8.3.4 pytest)
+PY=${PY:-python3.12}
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/m10-static.XXXXXX")
+export TMPDIR=$TMP
+
+M10_SH=(autodl/m10_lib.sh autodl/m10_0.sh autodl/m10_chain.sh autodl/static_check.sh)
+for f in autodl/m10_[1-9]*.sh; do [ -f "$f" ] && M10_SH+=("$f"); done
+OLD_SH=(autodl/weights.sh autodl/fetch_modelscope.sh autodl/fetch_github.sh)
+M10_PY=(bench/m10_plan.py bench/pybench.py bench/kv_probe.py tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py)
+OLD_PY=(bench/blueprint.py bench/sidecar.py)
+
+syntax() { local f bad=0; for f in "${M10_SH[@]}" "${OLD_SH[@]}"; do bash -n "$f" || { echo "  $f"; bad=1; }; done; return $bad; }
+# not_worse TOOL FILE: no more findings than the same file at BASE (for files that predate M10).
+count() { "$@" 2>/dev/null | grep -cE '^(In |[^ ]+:[0-9]+:[0-9]+: )'; }
+not_worse() {
+  local tool=$1 f=$2 old now ext=${2##*.}
+  git show "$BASE:$f" > "$TMP/base.$ext" 2>/dev/null || { echo "  $f is new since $BASE"; return 1; }
+  case $tool in
+    shellcheck) old=$(count "${SHELLCHECK[@]}" "$TMP/base.$ext"); now=$(count "${SHELLCHECK[@]}" "$f");;
+    ruff) old=$(count "${RUFF[@]}" "$TMP/base.$ext"); now=$(count "${RUFF[@]}" "$f");;
+  esac
+  [ "$now" -le "$old" ] || { echo "  $f: $now finding(s), $old at $BASE"; return 1; }
+}
+lint_sh() { local f bad=0; "${SHELLCHECK[@]}" "${M10_SH[@]}" || bad=1; for f in "${OLD_SH[@]}"; do not_worse shellcheck "$f" || bad=1; done; return $bad; }
+lint_py() { local f bad=0; "${RUFF[@]}" "${M10_PY[@]}" || bad=1; for f in "${OLD_PY[@]}"; do not_worse ruff "$f" || bad=1; done; return $bad; }
+compile() { "$PY" -m py_compile "${M10_PY[@]}" "${OLD_PY[@]}"; }
+unit() { PYTHONPATH=$REPO "${PYTEST[@]}" -q -p no:cacheprovider --noconftest tests/test_m10_plan.py tests/test_pybench.py; }
+
+# dry STEP CMD...: a dry run that must exit 0, with its output kept in $TMP/STEP.out.
+dry() { local name=$1; shift; DRY=1 DATA=$TMP/dry-$name GRACE_S=0 "$@" > "$TMP/$name.out" 2>&1 || { tail -20 "$TMP/$name.out"; return 1; }; echo "  $(grep -c '^DRY: ' "$TMP/$name.out") command(s) expanded"; }
+pieces_dry() {
+  local f bad=0 n=0
+  for f in autodl/m10_[1-9]*.sh; do [ -f "$f" ] || continue; n=$((n + 1)); dry "$(basename "$f" .sh)" bash "$f" || bad=1; done
+  echo "  $n piece script(s)"
+  if [ -n "${REQUIRE_ALL:-}" ]; then
+    local p; for p in 1 2 3 4 5 6 7 8 9 10 11 12; do [ -f "autodl/m10_$p.sh" ] || { echo "  no autodl/m10_$p.sh"; bad=1; }; done
+  fi
+  return $bad
+}
+
+# Stand-in pieces: a gate that passes, two pieces that each write one result.
+fake_pieces() {
+  local d=$TMP/pieces; mkdir -p "$d"
+  cat > "$d/m10_1.sh" <<EOF
+#!/usr/bin/env bash
+source "$HERE/m10_lib.sh"
+echo pass > "\$STATE/gate_verdict"; finish
+EOF
+  local p; for p in m10_2 m10_3; do
+    cat > "$d/$p.sh" <<EOF
+#!/usr/bin/env bash
+source "$HERE/m10_lib.sh"
+step "$p" ms python -m bench.offline --out ${p}_standin; finish
+EOF
+  done
+  echo "$d"
+}
+resumption() {
+  local d data=$TMP/resumption out1=$TMP/resumption1.out out2=$TMP/resumption2.out bad=0
+  d=$(fake_pieces)
+  DRY=1 DATA=$data PIECE_DIR=$d DRY_FAIL=m10_3 GRACE_S=0 bash autodl/m10_chain.sh > "$out1" 2>&1
+  [ -f "$data/m10_state/m10_2.DONE" ] || { echo "  run 1: m10_2 not done"; bad=1; }
+  ls "$data/m10_state"/m10_3.FAILED.* >/dev/null 2>&1 || { echo "  run 1: m10_3 did not fail"; bad=1; }
+  ls "$data"/m10_quarantine/m10_3.*/results/h800/m10_3_standin.dry >/dev/null 2>&1 || { echo "  run 1: m10_3's partial file not in quarantine"; bad=1; }
+  [ ! -e "$data/results/h800/m10_3_standin.dry" ] || { echo "  run 1: m10_3's partial file still among the results"; bad=1; }
+  DRY=1 DATA=$data PIECE_DIR=$d GRACE_S=0 bash autodl/m10_chain.sh > "$out2" 2>&1
+  local s; for s in check anchors rehearsal calibrate m10_1 m10_2; do
+    grep -q "stage $s: done already" "$out2" || { echo "  run 2: $s ran again"; bad=1; }
+  done
+  [ -f "$data/m10_state/m10_3.DONE" ] && grep -q "stage m10_3: start" "$out2" || { echo "  run 2: m10_3 not redone"; bad=1; }
+  [ -f "$data/results/h800/m10_3_standin.dry" ] || { echo "  run 2: m10_3's result missing"; bad=1; }
+  [ -f "$data/store/$(hostname)/results/h800/m10_2_standin.dry" ] || { echo "  m10_2's result not copied to the store"; bad=1; }
+  [ $bad = 0 ] && echo "  run 1 failed m10_3 and quarantined its file; run 2 redid only m10_3"
+  return $bad
+}
+
+step "1 bash -n" syntax
+step "2 shellcheck" lint_sh
+step "3 ruff" lint_py
+step "4 py_compile" compile
+step "5 standard-library unit tests" unit
+step "6 dry: chain" dry chain bash autodl/m10_chain.sh
+for s in check anchors rehearse calibrate pybench; do step "6 dry: m10_0.sh $s" dry "m10_0_$s" bash autodl/m10_0.sh "$s"; done
+step "6 dry: pieces" pieces_dry
+step "7 resumption" resumption
+el "outputs in $TMP"
+finish

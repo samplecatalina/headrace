@@ -5,6 +5,7 @@
 #   bash autodl/weights.sh --verify        verify only
 #   bash autodl/weights.sh --backup        verify, then copy the snapshots to the file storage
 #   bash autodl/weights.sh --restore       copy them back from the file storage, then verify
+# MODEL is a registered name or a repository id listed in weights.sha256 (OWNER/NAME).
 #   bash autodl/weights.sh --link MODEL    point the cache at the file storage's copy instead of copying
 #                                          it (when the data disk has no room: a model is read once per
 #                                          process, at load time), then verify
@@ -22,8 +23,12 @@ for a in "$@"; do case $a in --verify|--backup|--restore|--link) mode=${a#--};; 
 [ ${#models[@]} -gt 0 ] || models=(DR-Tulu-8B 0.6B)
 
 snapdir() { echo "$HUB/models--${1//\//--}/snapshots/$2"; }
-# The repositories of the registered names asked for (the manifest is keyed by repository).
-repos() { ( cd "$REPO" && for m in "${models[@]}"; do python -c "from miniserve.model.weights import spec_for; print(spec_for('$m').repo_id)" || exit 1; done ); }
+# The repositories of the names asked for (the manifest is keyed by repository): a registered
+# name (0.6B, 8B, ...) through the model registry, or a repository id given as is (OWNER/NAME,
+# for files the registry does not know, such as the EAGLE-3 heads).
+repos() { ( cd "$REPO" && for m in "${models[@]}"; do
+  case $m in */*) echo "$m";; *) python -c "from miniserve.model.weights import spec_for; print(spec_for('$m').repo_id)" || exit 1;; esac
+done ); }
 
 verify() {
   local bad=0 n=0 sum repo rev file f got wanted
