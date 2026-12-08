@@ -8,12 +8,14 @@
 #      changed, no more findings than at BASE
 #   3. ruff: zero findings on the M10 Python files; on the older files M10 changed, no more than at BASE
 #   4. py_compile of the same Python files with the system python3.12
-#   5. the standard-library unit tests (tests/test_m10_plan.py, tests/test_pybench.py) under the system
-#      python, without the repository's conftest (which imports torch)
+#   5. the standard-library unit tests (tests/test_m10_plan.py, tests/test_pybench.py,
+#      tests/test_gate.py) under the system python, without the repository's conftest (which
+#      imports torch)
 #   6. dry expansion (DRY=1, example calibration) of the chain, of m10_0.sh's steps and of every
 #      piece script that exists
 #   7. resumption: a dry chain over stand-in pieces in which one piece fails, run twice; the second
 #      run must redo only that piece, and the first run's partial file must be in quarantine
+#   8. the merge gate's injection patch (autodl/m10_1_inject.patch) applies to the work tree and to HEAD
 # The linters come through uvx at pinned versions; they are workstation tools, not dependencies.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -33,7 +35,7 @@ M10_SH=(autodl/m10_lib.sh autodl/m10_0.sh autodl/m10_chain.sh autodl/static_chec
 for f in autodl/m10_[1-9]*.sh; do [ -f "$f" ] && M10_SH+=("$f"); done
 OLD_SH=(autodl/weights.sh autodl/fetch_modelscope.sh autodl/fetch_github.sh)
 M10_PY=(bench/m10_plan.py bench/pybench.py bench/kv_probe.py tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py)
-OLD_PY=(bench/blueprint.py bench/sidecar.py)
+OLD_PY=(bench/blueprint.py bench/sidecar.py bench/gate.py tests/test_gate.py)
 
 syntax() { local f bad=0; for f in "${M10_SH[@]}" "${OLD_SH[@]}"; do bash -n "$f" || { echo "  $f"; bad=1; }; done; return $bad; }
 # not_worse TOOL FILE: no more findings than the same file at BASE (for files that predate M10).
@@ -50,7 +52,16 @@ not_worse() {
 lint_sh() { local f bad=0; "${SHELLCHECK[@]}" "${M10_SH[@]}" || bad=1; for f in "${OLD_SH[@]}"; do not_worse shellcheck "$f" || bad=1; done; return $bad; }
 lint_py() { local f bad=0; "${RUFF[@]}" "${M10_PY[@]}" || bad=1; for f in "${OLD_PY[@]}"; do not_worse ruff "$f" || bad=1; done; return $bad; }
 compile() { "$PY" -m py_compile "${M10_PY[@]}" "${OLD_PY[@]}"; }
-unit() { PYTHONPATH=$REPO "${PYTEST[@]}" -q -p no:cacheprovider --noconftest tests/test_m10_plan.py tests/test_pybench.py; }
+unit() { PYTHONPATH=$REPO "${PYTEST[@]}" -q -p no:cacheprovider --noconftest tests/test_m10_plan.py tests/test_pybench.py tests/test_gate.py; }
+# The patch is applied on the instance to a worktree of HEAD: checked against HEAD through a
+# scratch index as well as against the work tree.
+patch_applies() {
+  local p=autodl/m10_1_inject.patch
+  git apply --check "$p" || { echo "  $p does not apply to the work tree"; return 1; }
+  GIT_INDEX_FILE=$TMP/index git read-tree HEAD && GIT_INDEX_FILE=$TMP/index git apply --check --cached "$p" \
+    || { echo "  $p does not apply to HEAD"; return 1; }
+  echo "  $p applies to the work tree and to HEAD"
+}
 
 # dry STEP CMD...: a dry run that must exit 0, with its output kept in $TMP/STEP.out.
 dry() { local name=$1; shift; DRY=1 DATA=$TMP/dry-$name GRACE_S=0 "$@" > "$TMP/$name.out" 2>&1 || { tail -20 "$TMP/$name.out"; return 1; }; echo "  $(grep -c '^DRY: ' "$TMP/$name.out") command(s) expanded"; }
@@ -109,5 +120,6 @@ step "6 dry: chain" dry chain bash autodl/m10_chain.sh
 for s in check anchors rehearse calibrate pybench; do step "6 dry: m10_0.sh $s" dry "m10_0_$s" bash autodl/m10_0.sh "$s"; done
 step "6 dry: pieces" pieces_dry
 step "7 resumption" resumption
+step "8 injection patch" patch_applies
 el "outputs in $TMP"
 finish

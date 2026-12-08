@@ -3,7 +3,9 @@
 The gate's value is that it says no. These cover the cases where it has to,
 without a GPU: a drop past the threshold, a gain large enough that the
 reference is the stale side, a session too unsteady to judge, and the order
-and checkout that make the comparison fair in the first place.
+and checkout that make the comparison fair in the first place. For the H800
+caliber also: the choice by device, the refusal without a named reference,
+arm subsets, a current side from its own checkout, and the record's fields.
 """
 
 from __future__ import annotations
@@ -146,3 +148,186 @@ def test_uncommitted_changes_are_refused_before_anything_runs(monkeypatch, tmp_p
     monkeypatch.setattr(gate, "checkout", lambda *a: pytest.fail("nothing may run on dirty code"))
     monkeypatch.setattr(gate.sys, "argv", ["gate"])
     assert gate.main() == 2
+
+
+# ---------------------------------------------------------------------------- the H800 caliber
+
+
+class H800:
+    results_dir = "results/h800"
+
+
+def h800_main(monkeypatch, tmp_path, argv, measured=None, checkouts=None, dirty=False):
+    """main() under the H800 caliber with every process and checkout replaced by a stub.
+
+    ``measured`` collects (arm, tree, args) per process; ``checkouts`` (commit, dest) per worktree;
+    ``dirty``: what the working tree's check says."""
+    import contextlib
+
+    measured = [] if measured is None else measured
+    checkouts = [] if checkouts is None else checkouts
+
+    @contextlib.contextmanager
+    def fake_checkout(commit, dest):
+        checkouts.append((commit, dest))
+        yield dest
+
+    def fake_measure(arm, out_dir, extra, tree=None, arms=None):
+        measured.append((arm, tree, arms[arm]))
+        return process(3500.0) | {"args": arms[arm]}
+
+    monkeypatch.setattr(gate.sidecar, "device_profile", lambda: ("NVIDIA H800 PCIe", H800()))
+    monkeypatch.setattr(gate, "resolve_commit", lambda revision: {"HEAD": "f" * 40}.get(revision, revision))
+    monkeypatch.setattr(gate, "uncommitted", lambda: dirty)
+    monkeypatch.setattr(gate, "checkout", fake_checkout)
+    monkeypatch.setattr(gate, "measure", fake_measure)
+    monkeypatch.setattr(gate.sys, "argv", ["gate", *argv])
+    return gate.main()
+
+
+def test_the_caliber_follows_the_device():
+    from bench import sidecar
+
+    for name, profile in sidecar.DEVICES.items():
+        want = "h800" if "H800" in name else "rtx4060"
+        assert gate.caliber_of(profile) == want, name
+    assert gate.CALIBERS["rtx4060"] is gate.ARMS
+    assert set(gate.CALIBERS["h800"]) == {"h800_06b_unique", "h800_06b_shared", "h800_8b_fused"}
+
+
+def test_the_h800_arms_are_fixed():
+    # The three paths: host and scheduling, the radix path, the fused GPU path; pinned pools.
+    arms = gate.H800_ARMS
+
+    def value(arm, flag):
+        return arms[arm][arms[arm].index(flag) + 1]
+
+    assert value("h800_06b_unique", "--workload") == "unique"
+    assert value("h800_06b_shared", "--workload") == "shared"
+    assert value("h800_06b_shared", "--prefix-len") == "512"
+    assert "--fused-ops" in arms["h800_8b_fused"] and value("h800_8b_fused", "--model") == "8B"
+    assert [value(a, "--kv-pool-tokens") for a in arms] == ["335000", "335000", "200000"]
+    assert all(value(a, "--rounds") == "3" for a in arms)
+
+
+def test_the_h800_caliber_refuses_to_run_without_a_reference(monkeypatch, tmp_path):
+    def nothing(*a, **k):
+        pytest.fail("nothing may run without a reference")
+
+    monkeypatch.setattr(gate.sidecar, "device_profile", lambda: ("NVIDIA H800 PCIe", H800()))
+    monkeypatch.setattr(gate, "checkout", nothing)
+    monkeypatch.setattr(gate, "measure", nothing)
+    monkeypatch.setattr(gate.sys, "argv", ["gate"])
+    assert gate.main() == 2
+    # nor with the laptop's baseline file
+    monkeypatch.setattr(gate.sys, "argv", ["gate", "--reference", "abc", "--update"])
+    assert gate.main() == 2
+
+
+def test_the_laptop_caliber_refuses_the_h800_options(monkeypatch, tmp_path):
+    class Laptop:
+        results_dir = str(tmp_path)
+
+    monkeypatch.setattr(gate.sidecar, "device_profile", lambda: ("dev", Laptop()))
+    monkeypatch.setattr(gate, "checkout", lambda *a: pytest.fail("nothing may run"))
+    for extra in (["--reference", "abc"], ["--arms", "unique"], ["--record", "x.json"], ["--shrink", "16"]):
+        monkeypatch.setattr(gate.sys, "argv", ["gate", *extra])
+        assert gate.main() == 2, extra
+
+
+def test_the_h800_caliber_runs_every_arm_against_the_named_reference(monkeypatch, tmp_path):
+    measured, checkouts = [], []
+    assert h800_main(monkeypatch, tmp_path, ["--reference", "e7efe4d"], measured, checkouts) == 0
+    assert [c for c, _ in checkouts] == ["e7efe4d"]
+    assert [m[0] for m in measured] == [a for a in gate.H800_ARMS for _ in gate.ORDER]
+    # the reference from its checkout, the current side from the working tree
+    ref_tree = checkouts[0][1]
+    assert [m[1] for m in measured[:4]] == [ref_tree, None, None, ref_tree]
+
+
+def test_only_the_named_arms_run(monkeypatch, tmp_path):
+    measured = []
+    assert h800_main(monkeypatch, tmp_path, ["--reference", "abc", "--arms", "h800_8b_fused"], measured) == 0
+    assert {m[0] for m in measured} == {"h800_8b_fused"} and len(measured) == len(gate.ORDER)
+    measured.clear()
+    argv = ["--reference", "abc", "--arms", "h800_06b_shared,h800_06b_unique"]
+    assert h800_main(monkeypatch, tmp_path, argv, measured) == 0
+    assert [m[0] for m in measured[::4]] == ["h800_06b_unique", "h800_06b_shared"]   # the caliber's order
+    assert h800_main(monkeypatch, tmp_path, ["--reference", "abc", "--arms", "unique"]) == 2
+
+
+def test_the_current_side_runs_from_its_own_worktree(monkeypatch, tmp_path):
+    measured, checkouts = [], []
+    argv = ["--reference", "abc", "--current", "1n1ec7", "--arms", "h800_06b_unique"]
+    # The working tree is not measured, so its uncommitted changes do not matter.
+    assert h800_main(monkeypatch, tmp_path, argv, measured, checkouts, dirty=True) == 0
+    assert [c for c, _ in checkouts] == ["abc", "1n1ec7"]
+    ref_tree, cur_tree = (d for _, d in checkouts)
+    assert [m[1] for m in measured] == [ref_tree, cur_tree, cur_tree, ref_tree]
+
+
+def test_the_record_holds_instance_commits_every_run_and_the_verdict(monkeypatch, tmp_path):
+    import json
+
+    monkeypatch.setenv("MINISERVE_INSTANCE", "D")
+    monkeypatch.setenv("MINISERVE_INJECT", "gpu")
+    path = tmp_path / "rec" / "m10_1_gate_x.json"
+    argv = ["--reference", "abc", "--current", "def", "--arms", "h800_8b_fused", "--record", str(path)]
+    assert h800_main(monkeypatch, tmp_path, argv) == 0
+    rec = json.loads(path.read_text())
+    assert rec["caliber"] == "h800" and rec["device"] == "NVIDIA H800 PCIe" and rec["instance"] == "D"
+    assert (rec["reference_commit"], rec["current_commit"], rec["current_from"]) == ("abc", "def", "worktree")
+    assert rec["inject"] == "gpu" and rec["verdict"] == "pass" and rec["exit_code"] == 0
+    arm = rec["arms"]["h800_8b_fused"]
+    assert arm["args"] == gate.H800_ARMS["h800_8b_fused"]
+    assert len(arm["reference"]["processes"]) == 2 and len(arm["current"]["processes"]) == 2
+    assert arm["reference"]["processes"][0]["runs"] == [3500.0, 3500.0, 3500.0]
+    assert arm["reference"]["median_tok_s"] == 3500.0 and arm["ratio"] == 1.0
+    assert arm["reference_moved"] == 0.0 and rec["max_deviation"] == 0.0
+    assert {"host_before", "host_after", "started", "elapsed_s", "tolerance"} <= set(rec)
+
+
+def test_the_record_keeps_a_failing_verdict(monkeypatch, tmp_path):
+    import contextlib
+    import json
+
+    def slower(arm, out_dir, extra, tree=None, arms=None):
+        return process(3500.0 if tree == "/ref" else 3000.0)
+
+    @contextlib.contextmanager
+    def fake_checkout(commit, dest):
+        yield "/ref"
+
+    path = tmp_path / "rec.json"
+    monkeypatch.setattr(gate.sidecar, "device_profile", lambda: ("NVIDIA H800 PCIe", H800()))
+    monkeypatch.setattr(gate, "resolve_commit", lambda revision: revision)
+    monkeypatch.setattr(gate, "uncommitted", lambda: False)
+    monkeypatch.setattr(gate, "checkout", fake_checkout)
+    monkeypatch.setattr(gate, "measure", slower)
+    monkeypatch.setattr(gate.sys, "argv", ["gate", "--reference", "abc", "--record", str(path)])
+    assert gate.main() == 1
+    rec = json.loads(path.read_text())
+    assert rec["verdict"] == "fail" and rec["exit_code"] == 1
+    assert all(a["verdict"] == "fail" for a in rec["arms"].values())
+    assert rec["max_deviation"] == round(1 - 3000.0 / 3500.0, 4)
+
+
+def test_uncommitted_changes_are_refused_under_the_h800_caliber_too(monkeypatch, tmp_path):
+    monkeypatch.setattr(gate.sidecar, "device_profile", lambda: ("NVIDIA H800 PCIe", H800()))
+    monkeypatch.setattr(gate, "resolve_commit", lambda revision: revision)
+    monkeypatch.setattr(gate, "uncommitted", lambda: True)
+    monkeypatch.setattr(gate, "checkout", lambda *a: pytest.fail("nothing may run on dirty code"))
+    monkeypatch.setattr(gate.sys, "argv", ["gate", "--reference", "abc"])
+    assert gate.main() == 2
+
+
+def test_a_shrunk_gate_cuts_requests_and_rounds_only(monkeypatch, tmp_path):
+    measured = []
+    assert h800_main(monkeypatch, tmp_path, ["--reference", "abc", "--shrink", "16"], measured) == 0
+    for arm, _, args in measured:
+        full = gate.H800_ARMS[arm]
+        assert int(args[args.index("--groups") + 1]) * 16 == int(full[full.index("--groups") + 1])
+        assert args[args.index("--rounds") + 1] == "1"
+        changed = [i for i, (a, b) in enumerate(zip(args, full)) if a != b]
+        assert len(args) == len(full) and len(changed) == 2
+    assert h800_main(monkeypatch, tmp_path, ["--reference", "abc", "--shrink", "5"]) == 2

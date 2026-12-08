@@ -2,9 +2,7 @@
 # head: the commit every M10 script runs at, set when the bundle for the boot is cut (after every
 #       prediction for M10 is recorded); empty until then (a dry run allows that, a real run does not).
 # gate_ref: the merge gate's reference, the last commit measured on this platform (M9's runs).
-# inject_ref: the side commit carrying the gate's injected regressions (not on main).
 # image: the saved instance image the boot must start from ($DATA/IMAGE_ID).
 head=
 gate_ref=e7efe4ddc21169cec434bfb2ad410ecb72c1f3b7
-inject_ref=
 image=miniserve-h800-cuda12.9

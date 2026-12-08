@@ -1,0 +1,67 @@
+Injected regressions for the H800 merge gate's sensitivity check (autodl/m10_1.sh).
+
+Not for the main branch. autodl/m10_1.sh applies this patch to a scratch worktree of HEAD, commits
+the result as a detached commit and runs the gate with that commit as the current side
+(python -m bench.gate --current COMMIT), with the injection switched on by MINISERVE_INJECT:
+
+  sync  one extra torch.cuda.current_stream().synchronize() at the end of Engine._launch: the host
+        waits for the batch it has just launched, so overlap scheduling is lost (the 0.6B arms
+        must fail)
+  gpu   one torch.cuda._sleep(3_510_000) per forward pass, about 2 ms of GPU time at 1,755 MHz
+        (the 8B fused arm must fail)
+
+A host-side delay would not do: with overlap, host time shorter than the GPU step is hidden, and a
+gate that let it pass would be right to. The reference side has none of this code.
+
+Checked by autodl/static_check.sh: git apply --check autodl/m10_1_inject.patch
+
+diff --git a/miniserve/engine/engine.py b/miniserve/engine/engine.py
+index a292934..616795b 100644
+--- a/miniserve/engine/engine.py
++++ b/miniserve/engine/engine.py
+@@ -24,7 +24,9 @@ on the same stream.
+ from __future__ import annotations
+ 
+ import itertools
++import os
+ import random
++import sys
+ from collections.abc import Sequence
+ 
+ import torch
+@@ -37,6 +39,17 @@ from miniserve.model.qwen3 import Qwen3ForCausalLM
+ 
+ DEFAULT_CHUNKED_PREFILL = 2048
+ 
++# Injected regressions, to show that the merge gate catches them; this code exists only in a
++# detached commit made for that check. MINISERVE_INJECT=sync: one more device synchronization at
++# the end of every launch, so the host waits for the batch it has just launched and overlap is
++# lost. MINISERVE_INJECT=gpu: about 2 ms more GPU time per forward pass (3,510,000 cycles at
++# 1,755 MHz). Unset: no change.
++INJECT = os.environ.get("MINISERVE_INJECT", "")
++if INJECT not in ("", "sync", "gpu"):
++    raise ValueError(f"MINISERVE_INJECT={INJECT!r}: expected sync or gpu")
++if INJECT:
++    print(f"engine: injected regression {INJECT!r} (MINISERVE_INJECT)", file=sys.stderr, flush=True)
++
+ 
+ class Engine:
+     def __init__(
+@@ -156,6 +169,8 @@ class Engine:
+         completes = batch.completes()
+         fill = (prev.tokens, prev.rows) if prev is not None else None
+         logits = self.runner.forward(batch, fill)
++        if INJECT == "gpu":
++            torch.cuda._sleep(3_510_000)
+         if self.logits_hook is not None:
+             self.logits_hook(batch, logits)
+         tokens = self.runner.sample(batch, logits)
+@@ -178,6 +193,8 @@ class Engine:
+                 if kv is not None:
+                     kv.commit(r)  # later requests with this prefix can hit now
+         rows = {r.rid: i for i, r in enumerate(batch.requests)}
++        if INJECT == "sync":
++            torch.cuda.current_stream().synchronize()
+         return _Launched(batch, tokens, rows, host, done, slots)
+ 
+     def _process(self, launched: _Launched) -> Batch:

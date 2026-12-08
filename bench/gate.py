@@ -43,6 +43,25 @@ higher place and still clears the line.
 
 Runs are written to a temporary directory, not to ``results/``: only the
 baseline file belongs in the record.
+
+The caliber follows the device. The one above is the development laptop's
+(``rtx4060``). On a rented H800 (``h800``) three arms cover the paths most of
+that platform's numbers take: host and scheduling with the reference operators
+(0.6B, no shared prefix), the radix path (0.6B, shared prefixes), and the GPU
+path (8B on fused operators). Instances are not fixed and two of the same model
+differ by several percent, so absolute numbers do not carry from one session to
+the next and there is no baseline file: the reference commit is named on the
+command line, the comparison is the same within-session bracketing, and each
+run can leave a record (``--record``) with the instance, both commits and every
+measurement, so that drift is only ever compared between records of one
+instance.
+
+    python -m bench.gate --reference COMMIT [--current COMMIT] [--arms A,B] [--record PATH]
+
+``--current`` runs the current side from a checkout of that commit as well
+(the working tree otherwise, which must be clean); ``--arms`` runs a subset;
+``--shrink K`` cuts every arm to 1/K of its requests and one run per process,
+to check that the gate runs at all -- its verdict carries no weight.
 """
 
 from __future__ import annotations
@@ -50,8 +69,11 @@ from __future__ import annotations
 import argparse
 import contextlib
 import csv
+import datetime as dt
+import functools
 import json
 import os
+import platform
 import statistics
 import subprocess
 import sys
@@ -87,6 +109,38 @@ ARMS = {
     "shared": COMMON + ["--workload", "shared", "--prefix-len", "512"],
 }
 
+# The H800 caliber. Pools are pinned at sizes any 80 GB instance has room for (about half of
+# each model's full pool), for the same reason as above: a pool that follows the free memory
+# of the instance moves the number with nothing the repository did. The warm-up window is the
+# platform's 30 s, the same on both sides.
+H800_WARMUP = ["--warmup-min-s", "30"]
+H800_ARMS = {
+    # Host and scheduling on the reference operators: 1,024 requests with no shared prefix,
+    # 256 tokens out each.
+    "h800_06b_unique": [
+        "--model", "0.6B", "--workload", "unique", "--groups", "64", "--per-group", "16",
+        "--prefix-len", "96", "--suffix-len", "32", "--output-len", "256",
+        "--max-running", "256", "--cuda-graph-max-bs", "256", "--kv-pool-tokens", "335000",
+        "--rounds", "3", *H800_WARMUP,
+    ],
+    # The same requests behind a 512-token prefix shared within each group of 16: the radix path.
+    "h800_06b_shared": [
+        "--model", "0.6B", "--workload", "shared", "--groups", "64", "--per-group", "16",
+        "--prefix-len", "512", "--suffix-len", "32", "--output-len", "256",
+        "--max-running", "256", "--cuda-graph-max-bs", "256", "--kv-pool-tokens", "335000",
+        "--rounds", "3", *H800_WARMUP,
+    ],
+    # The GPU path: the 8B model on fused operators, 512 requests.
+    "h800_8b_fused": [
+        "--model", "8B", "--fused-ops", "--attn-workspace-mb", "512", "--workload", "unique",
+        "--groups", "32", "--per-group", "16", "--prefix-len", "96", "--suffix-len", "32",
+        "--output-len", "256", "--max-running", "128", "--cuda-graph-max-bs", "128",
+        "--kv-pool-tokens", "200000", "--rounds", "3", *H800_WARMUP,
+    ],
+}
+
+CALIBERS = {"rtx4060": ARMS, "h800": H800_ARMS}
+
 # Five percent: far enough outside the measured run-to-run spread that an alarm
 # is worth acting on, close enough that a real regression cannot hide under it.
 TOLERANCE = 0.05
@@ -100,15 +154,18 @@ ORDER = ("reference", "current", "current", "reference")
 BASELINE_NAME = "gate_baseline.json"
 
 
-def measure(arm: str, out_dir: str, extra: list[str], tree: str | None = None) -> dict:
+def measure(arm: str, out_dir: str, extra: list[str], tree: str | None = None,
+            arms: dict | None = None) -> dict:
     """Run one arm in one process and return its rows' throughput, or raise on a failed run.
 
     ``tree``: a checkout of another commit to run instead of the working tree.
     It is a git worktree, so the run records that commit through git like any
     other; an exported copy without git would leave commits older than the
     ``MINISERVE_GIT`` override unable to say what they are.
+    ``arms``: the caliber the arm belongs to (default: the laptop's).
     """
-    argv = [sys.executable, "-m", "bench.offline", *ARMS[arm], *extra,
+    args = (ARMS if arms is None else arms)[arm]
+    argv = [sys.executable, "-m", "bench.offline", *args, *extra,
             "--results-dir", out_dir, "--out", f"gate_{arm}"]
     env = None if tree is None else dict(os.environ, PYTHONPATH=tree)
     r = subprocess.run(argv, cwd=tree, env=env)
@@ -124,7 +181,7 @@ def measure(arm: str, out_dir: str, extra: list[str], tree: str | None = None) -
         "runs": tok_s,
         "spread": round((tok_s[-1] - tok_s[0]) / statistics.median(tok_s), 4),
         "commit": rows[0]["git_commit"],
-        "args": ARMS[arm],
+        "args": args,
     }
 
 
@@ -145,20 +202,26 @@ def checkout(commit: str, dest: str):
         subprocess.run(["git", "worktree", "remove", "--force", dest])
 
 
-def run_abba(arm: str, tmp: str, extra: list[str], ref_tree: str, run=measure) -> dict:
-    """Four processes of one arm in ORDER; returns every process's result by side."""
+def run_abba(arm: str, tmp: str, extra: list[str], ref_tree: str, run=measure,
+             cur_tree: str | None = None) -> dict:
+    """Four processes of one arm in ORDER; returns every process's result by side.
+    ``cur_tree``: a checkout to run the current side from (default: the working tree)."""
     sides = {"reference": [], "current": []}
     for k, side in enumerate(ORDER):
         print(f"--- {arm} [{k + 1}/{len(ORDER)}] {side}", flush=True)
         if side == "reference":
             sides[side].append(run(arm, f"{tmp}/{arm}_{k}", [], tree=ref_tree))
-        else:
+        elif cur_tree is None:
             sides[side].append(run(arm, f"{tmp}/{arm}_{k}", extra))
+        else:
+            sides[side].append(run(arm, f"{tmp}/{arm}_{k}", extra, tree=cur_tree))
     return sides
 
 
-def judge(arm: str, sides: dict, recorded: dict | None = None) -> tuple[str, str]:
-    """Verdict for one arm: ("pass" | "fail" | "inconclusive", line to print)."""
+def judge(arm: str, sides: dict, recorded: dict | None = None,
+          faster_hint: str | None = None) -> tuple[str, str]:
+    """Verdict for one arm: ("pass" | "fail" | "inconclusive", line to print).
+    ``faster_hint``: what to do about a gain past the threshold (default: the baseline file's way)."""
     ref_runs = [x for m in sides["reference"] for x in m["runs"]]
     cur_runs = [x for m in sides["current"] for x in m["runs"]]
     ref, cur = statistics.median(ref_runs), statistics.median(cur_runs)
@@ -176,8 +239,9 @@ def judge(arm: str, sides: dict, recorded: dict | None = None) -> tuple[str, str
     if ratio < 1 - TOLERANCE:
         return "fail", f"{arm}: REGRESSED  {delta}{drift}"
     if ratio > 1 + TOLERANCE:
+        hint = faster_hint or "rerun with --update so the next change is measured against this."
         return "fail", (f"{arm}: FASTER than the reference by more than {TOLERANCE:.0%}  {delta}\n"
-                        f"      rerun with --update so the next change is measured against this.{drift}")
+                        f"      {hint}{drift}")
     return "pass", f"{arm}: ok  {delta}{drift}"
 
 
@@ -195,6 +259,150 @@ def host_state() -> str:
     return raw if raw else "(not recorded)"
 
 
+# ---------------------------------------------------------------------------- the H800 caliber
+
+# Options that only the H800 caliber takes (it keeps no baseline file); the laptop's refuses them.
+H800_ONLY = ("reference", "current", "arms", "record", "shrink")
+H800_FASTER = "if the gain is meant, make this commit the reference (--reference) of the next comparison."
+
+
+def caliber_of(profile) -> str:
+    """The caliber of a device profile: ``h800`` for every H800 spelling (they share one results
+    directory), the laptop's for anything else -- which is what the gate ran before there was a choice."""
+    return "h800" if os.path.basename(profile.results_dir.rstrip("/")) == "h800" else "rtx4060"
+
+
+def pick_arms(caliber: dict, names: str | None) -> dict:
+    """The arms named in a comma-separated list, in the caliber's order (all of them for None)."""
+    if names is None:
+        return dict(caliber)
+    wanted = [n for n in names.split(",") if n]
+    unknown = [n for n in wanted if n not in caliber]
+    if unknown or not wanted:
+        raise ValueError(f"unknown arm(s) {unknown or names!r}; this caliber has {', '.join(caliber)}")
+    return {arm: args for arm, args in caliber.items() if arm in wanted}
+
+
+def shrink(args: list[str], k: int) -> list[str]:
+    """An arm cut to 1/k of its request groups (the requests per group unchanged) and one run per
+    process: enough to see the gate run end to end, not enough to judge anything."""
+    out = list(args)
+    i = out.index("--groups")
+    groups = int(out[i + 1])
+    if k < 1 or groups % k:
+        raise ValueError(f"--shrink {k} does not divide the arm's {groups} request groups")
+    out[i + 1] = str(groups // k)
+    out[out.index("--rounds") + 1] = "1"
+    return out
+
+
+def arm_record(sides: dict, verdict: str, args: list[str]) -> dict:
+    """Every measurement of one arm and the numbers its verdict was taken from (as in ``judge``)."""
+    ref = statistics.median([x for m in sides["reference"] for x in m["runs"]])
+    cur = statistics.median([x for m in sides["current"] for x in m["runs"]])
+    first, last = (m["tok_s"] for m in sides["reference"])
+
+    def strip(m):
+        return {k: v for k, v in m.items() if k != "args"}
+
+    return {
+        "args": args,
+        "reference": {"median_tok_s": ref, "processes": [strip(m) for m in sides["reference"]]},
+        "current": {"median_tok_s": cur, "processes": [strip(m) for m in sides["current"]]},
+        "ratio": round(cur / ref, 4),
+        "reference_moved": round(abs(last - first) / ref, 4),
+        "verdict": verdict,
+    }
+
+
+def overall(verdicts: dict) -> tuple[str, int]:
+    """The gate's verdict over its arms and the exit code that says it."""
+    if "inconclusive" in verdicts.values():
+        return "inconclusive", 3
+    if "fail" in verdicts.values():
+        return "fail", 1
+    return "pass", 0
+
+
+def main_h800(args: argparse.Namespace, device: str) -> int:
+    """The H800 caliber: no baseline file, the reference commit named; optionally a record."""
+    if args.update or args.baseline is not None or args.repeat != 1:
+        print("gate: the h800 caliber keeps no baseline file (no --update, --repeat or --baseline); "
+              "name the reference with --reference", file=sys.stderr)
+        return 2
+    if not args.reference:
+        print("gate: the h800 caliber needs --reference COMMIT", file=sys.stderr)
+        return 2
+    try:
+        arms = pick_arms(H800_ARMS, args.arms)
+        if args.shrink is not None:
+            arms = {arm: shrink(a, args.shrink) for arm, a in arms.items()}
+        ref_commit = resolve_commit(args.reference)
+        cur_commit = resolve_commit(args.current if args.current else "HEAD")
+    except ValueError as e:
+        print(f"gate: {e}", file=sys.stderr)
+        return 2
+    host_before = host_state()
+    print(f"gate: host {host_before}", flush=True)
+    if args.current is None and not args.allow_dirty and uncommitted():
+        print("gate: the working tree has uncommitted changes; commit them first", file=sys.stderr)
+        return 2
+    if args.shrink is not None:
+        print(f"gate: every arm cut to 1/{args.shrink} of its requests and one run per process: "
+              "this shows that the gate runs, its verdict carries no weight", flush=True)
+    extra = ["--allow-dirty"] if args.allow_dirty else []
+    run = functools.partial(measure, arms=arms)
+    started = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    t0 = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="miniserve-gate-") as tmp:
+        with checkout(ref_commit, f"{tmp}/reference") as ref_tree:
+            current = checkout(cur_commit, f"{tmp}/current") if args.current else contextlib.nullcontext()
+            with current as cur_tree:
+                results = {arm: run_abba(arm, tmp, extra, ref_tree, run=run, cur_tree=cur_tree) for arm in arms}
+    elapsed = time.monotonic() - t0
+    verdicts = {}
+    for arm in arms:
+        verdicts[arm], line = judge(arm, results[arm], faster_hint=H800_FASTER)
+        print(line)
+    verdict, code = overall(verdicts)
+    host_after = host_state()
+    print(f"gate: host {host_after}", flush=True)
+    if args.record:
+        rec_arms = {arm: arm_record(results[arm], verdicts[arm], arms[arm]) for arm in arms}
+        record = {
+            "caliber": "h800",
+            "device": device,
+            "instance": os.environ.get("MINISERVE_INSTANCE") or platform.node(),
+            "reference_commit": ref_commit,
+            "current_commit": cur_commit,
+            "current_from": "worktree" if args.current else "working tree",
+            "inject": os.environ.get("MINISERVE_INJECT", ""),
+            "shrink": args.shrink,
+            "tolerance": TOLERANCE,
+            "unsteady": UNSTEADY,
+            "order": list(ORDER),
+            "started": started,
+            "elapsed_s": round(elapsed, 1),
+            "host_before": host_before,
+            "host_after": host_after,
+            "arms": rec_arms,
+            # The largest of every arm's |current - reference| / reference and reference movement:
+            # what a comparison of a commit with itself says about the session's resolution.
+            "max_deviation": round(max(max(abs(a["ratio"] - 1), a["reference_moved"]) for a in rec_arms.values()), 4),
+            "verdict": verdict,
+            "exit_code": code,
+        }
+        os.makedirs(os.path.dirname(args.record) or ".", exist_ok=True)
+        with open(args.record, "w") as f:
+            json.dump(record, f, indent=2)
+            f.write("\n")
+        print(f"gate: record written to {args.record}", flush=True)
+    side = f"current {cur_commit[:12]} ({'worktree' if args.current else 'working tree'})"
+    print(f"gate: {verdict.upper() if verdict != 'pass' else verdict} against reference {ref_commit[:12]}, "
+          f"{side} ({elapsed:.0f} s)", flush=True)
+    return code
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--update", action="store_true",
@@ -204,9 +412,25 @@ def main() -> int:
     ap.add_argument("--baseline", default=None, help="default: the device profile's results directory")
     ap.add_argument("--allow-dirty", action="store_true",
                     help="development only: measure uncommitted code")
+    g = ap.add_argument_group("h800 caliber (no baseline file)")
+    g.add_argument("--reference", default=None, metavar="COMMIT", help="the reference commit (required)")
+    g.add_argument("--current", default=None, metavar="COMMIT",
+                   help="run the current side from a checkout of COMMIT (default: the clean working tree)")
+    g.add_argument("--arms", default=None, metavar="A,B", help="only these arms")
+    g.add_argument("--record", default=None, metavar="PATH",
+                   help="write the instance, both commits, every measurement and the verdict as JSON")
+    g.add_argument("--shrink", type=int, default=None, metavar="K",
+                   help="1/K of each arm's requests and one run per process (a rehearsal, not a verdict)")
     args = ap.parse_args()
 
     device, profile = sidecar.device_profile()
+    if caliber_of(profile) == "h800":
+        return main_h800(args, device)
+    given = [f"--{name}" for name in H800_ONLY if getattr(args, name) is not None]
+    if given:
+        print(f"gate: {', '.join(given)} belong to the h800 caliber; this device uses the baseline file",
+              file=sys.stderr)
+        return 2
     path = args.baseline or f"{profile.results_dir}/{BASELINE_NAME}"
     extra = ["--allow-dirty"] if args.allow_dirty else []
     print(f"gate: host {host_state()}", flush=True)

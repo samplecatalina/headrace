@@ -41,10 +41,10 @@ manifest_check() {
   [ "$(head_commit)" = "$(git -C "$REPO" rev-parse "$want^{commit}" 2>/dev/null)" ] || { echo "  HEAD $(head_commit) is not the manifest's $want"; return 1; }
   [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] || { echo "  the work tree has uncommitted changes"; return 1; }
   [ -z "$img" ] || [ "${MINISERVE_IMAGE_ID:-}" = "$img" ] || { echo "  image ${MINISERVE_IMAGE_ID:-unset}, manifest says $img (echo $img > \$DATA/IMAGE_ID)"; return 1; }
-  local r; for r in gate_ref inject_ref; do
-    want=$(manifest "$r"); [ -z "$want" ] && continue
-    git -C "$REPO" cat-file -e "$want^{commit}" 2>/dev/null || { echo "  $r $want is not in the repository (bundle)"; return 1; }
-  done
+  want=$(manifest gate_ref)
+  if [ -n "$want" ]; then
+    git -C "$REPO" cat-file -e "$want^{commit}" 2>/dev/null || { echo "  gate_ref $want is not in the repository (bundle)"; return 1; }
+  fi
   echo "  HEAD $(git -C "$REPO" rev-parse --short HEAD) as in the manifest, clean, image ${MINISERVE_IMAGE_ID:-unset}"
 }
 do_check() {
@@ -68,7 +68,7 @@ do_anchors() {
   must "anchor: engine, C++ bookkeeping" anchor engine_cpp MINISERVE_BLOCK_BACKEND=cpp -- tests/test_engine.py
   must "anchor: both operator paths, 0.6B" anchor fused_06b MINISERVE_SPEC_ANCHOR_TARGET=0.6B -- tests/test_fused.py
   must "anchor: fused speculative case, 8B target" anchor fused_8b MINISERVE_SPEC_ANCHOR_TARGET=8B -- tests/test_fused.py
-  must "M10 tools" anchor tools PYTHONHASHSEED=0 -- tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py
+  must "M10 tools" anchor tools PYTHONHASHSEED=0 -- tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py tests/test_gate.py
 }
 
 # ---------------------------------------------------------------- rehearse
