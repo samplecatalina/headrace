@@ -183,14 +183,20 @@ do_calibrate() {
 
 # ---------------------------------------------------------------- pybench
 do_pybench() {
-  local interps=() judge="" py
+  # Three interpreters on this instance's CPU: the one every measurement runs on (/opt/venv, uv's
+  # python-build-standalone 3.12.12), the same build family at 3.12.3 (the version of the earlier
+  # platforms' interpreter: venv / uv3123 is the version's share), and a distribution-built
+  # python3.12 (deadsnakes, Debian packaging, the nearest to the Ubuntu package the earlier
+  # platforms ran, which needs a newer glibc than this instance has: venv / distro is the
+  # interpreter's share). Both extra ones are installed in the no-GPU session; absent ones are left out.
+  local interps=() judge="" py p3
   py=$(readlink -f /opt/venv/bin/python 2>/dev/null || echo /opt/venv/bin/python)
-  interps+=(--interp "venv=$py")
-  # A distribution-built python3.12 (deadsnakes, installed in the no-GPU session), if present and
-  # not the same binary.
   if [ -x /usr/bin/python3.12 ] && [ "$(readlink -f /usr/bin/python3.12)" != "$py" ]; then
     interps+=(--interp "distro=/usr/bin/python3.12"); judge="--judge venv/distro"
   fi
+  interps+=(--interp "venv=$py")
+  p3=$(UV_PYTHON_INSTALL_DIR=${UV_PYTHON_INSTALL_DIR:-/opt/uv-python} uv python find 3.12.3 --managed-python 2>/dev/null || true)
+  [ -n "$p3" ] && [ "$(readlink -f "$p3")" != "$py" ] && interps+=(--interp "uv3123=$p3")
   # shellcheck disable=SC2086
   ms python3 -I "$REPO/bench/pybench.py" compare "${interps[@]}" --rounds 5 $judge --out "$RESULTS/m10_0_pybench.json" || return 1
   [ -n "$DRY" ] && return 0
