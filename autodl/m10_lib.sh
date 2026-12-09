@@ -52,6 +52,17 @@ plan() {
   out=$(cd "$REPO" && python3 -m bench.m10_plan plan --calib "$CALIB" $CALIB_FORMAL "$1") || { el "plan $1: no parameters (calibration $CALIB)"; return 1; }
   eval "$out"
   el "plan $1: $(echo "$out" | sed 's/^export //' | tr '\n' ' ')"
+  # A rehearsal runs before the calibration, on the example file, whose pools are earlier
+  # measurements or placeholders that this instance may not have room for: every pool is cut
+  # to 0.75 of the planned value (multiple of 16), so a rehearsal fails only for a broken script.
+  # Other parameters stay as planned; rehearsals run small enough to fit either way.
+  if [ -n "$REHEARSAL" ]; then
+    local v
+    for v in $(echo "$out" | sed -n 's/^export \(POOL[A-Z0-9_]*\)=.*/\1/p'); do
+      printf -v "$v" '%s' "$(( ${!v} * 3 / 4 / 16 * 16 ))"; export "${v?}"
+      el "  rehearsal: $v cut to ${!v}"
+    done
+  fi
 }
 
 boot_id() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown; }
