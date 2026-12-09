@@ -34,8 +34,8 @@ export TMPDIR=$TMP
 M10_SH=(autodl/m10_lib.sh autodl/m10_0.sh autodl/m10_chain.sh autodl/static_check.sh)
 for f in autodl/m10_[1-9]*.sh; do [ -f "$f" ] && M10_SH+=("$f"); done
 OLD_SH=(autodl/weights.sh autodl/fetch_modelscope.sh autodl/fetch_github.sh)
-M10_PY=(bench/m10_plan.py bench/pybench.py bench/kv_probe.py tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py)
-OLD_PY=(bench/blueprint.py bench/sidecar.py bench/gate.py tests/test_gate.py)
+M10_PY=(bench/m10_plan.py bench/pybench.py bench/kv_probe.py bench/ttft_stub.py tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py)
+OLD_PY=(bench/blueprint.py bench/sidecar.py bench/gate.py tests/test_gate.py bench/host_breakdown.py bench/radix_host.py)
 
 syntax() { local f bad=0; for f in "${M10_SH[@]}" "${OLD_SH[@]}"; do bash -n "$f" || { echo "  $f"; bad=1; }; done; return $bad; }
 # not_worse TOOL FILE: no more findings than the same file at BASE (for files that predate M10).

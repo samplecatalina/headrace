@@ -66,6 +66,10 @@ BLUEPRINT_COMMIT = "9a91cfafe754aa85daee49998176275667eb58f2"
 #
 # ``dump`` prints these as this engine's own flags, so the two arms cannot
 # drift apart without the file that generated the requests changing too.
+# They are the defaults: a comparison may give both sides other values (a
+# larger pool, another cap), so ``run`` checks the blueprint against what its
+# own command line asked for, and ``table`` records the values both arms
+# actually ran with, refusing two arms that differ in any of them.
 ALIGNED = {
     "kv_pool_tokens": 32768,   # matched on tokens: the two page the pool differently
     "max_running": 256,        # the cap on the running batch
@@ -236,18 +240,18 @@ def run(argv: list[str]) -> int:
         )
 
     eff = engine_readback(llm, a)
-    drift = {k: (eff[k], ALIGNED[k]) for k in ("kv_pool_tokens", "max_running")
-             if eff[k] != ALIGNED[k]}
-    if eff["max_prefill_tokens"] != ALIGNED["prefill_budget"]:
-        drift["prefill_budget"] = (eff["max_prefill_tokens"], ALIGNED["prefill_budget"])
-    if max(eff["cuda_graph_bs"], default=0) != ALIGNED["cuda_graph_max_bs"]:
-        drift["cuda_graph_max_bs"] = (max(eff["cuda_graph_bs"], default=0), ALIGNED["cuda_graph_max_bs"])
+    # Checked against what this command line asked for (the aligned settings
+    # unless a flag says otherwise): the other arm is given the same values.
+    asked = {"kv_pool_tokens": a.kv_pool_tokens, "max_running": a.max_running,
+             "prefill_budget": a.max_prefill_tokens, "cuda_graph_max_bs": a.cuda_graph_max_bs}
+    got = aligned_settings(eff)
+    drift = {k: (got[k], asked[k]) for k in asked if got[k] != asked[k]}
     if drift:
         # The point of reading the settings back is to act on them. An arm that
         # ran with something other than what the comparison aligned on is not a
         # slower or faster engine, it is a different measurement.
-        raise SystemExit("the blueprint did not run with the aligned settings "
-                         f"(effective, aligned): {drift}")
+        raise SystemExit("the blueprint did not run with the settings asked for "
+                         f"(effective, asked): {drift}")
 
     env = sidecar.environment()
     run_id = dt.datetime.now().strftime("%Y%m%dT%H%M%S")
@@ -344,6 +348,16 @@ def engine_readback(llm, a) -> dict:
     }
 
 
+def aligned_settings(eff: dict) -> dict:
+    """The blueprint's side of the ``ALIGNED`` settings, from an ``engine_readback`` record."""
+    return {
+        "kv_pool_tokens": eff["kv_pool_tokens"],
+        "max_running": eff["max_running"],
+        "cuda_graph_max_bs": max(eff["cuda_graph_bs"], default=0),
+        "prefill_budget": eff["max_prefill_tokens"],
+    }
+
+
 # --------------------------------------------------------------------------- probe
 
 
@@ -434,6 +448,46 @@ def table(argv: list[str]) -> int:
         if not ours:
             raise SystemExit(f"no rows of arm {a.arm} in {a.out}.csv")
         name = f"{a.out}_{a.arm}"
+
+    # The settings both arms ran with, from what each recorded (its rows and
+    # the sidecar of every process in them) rather than from the defaults: a
+    # comparison may set other values, and the record has to say which. Two
+    # arms that differ in any of them are not one comparison: nothing is written.
+    def engines(stem: str, rows: list[dict]) -> list[dict]:
+        found = []
+        for rid in sorted({r["run_id"] for r in rows}):
+            path = f"{results_dir}/{stem}.{rid}.sidecar.json"
+            if os.path.exists(path):
+                with open(path) as f:
+                    found.append(json.load(f)["config"]["engine"])
+        return found
+
+    def values(*vals) -> set[int]:
+        return {int(v) for v in vals if v not in ("", None)}
+
+    ours_eng = engines(a.out, ours)
+    theirs_eng = [aligned_settings(e) for e in engines(f"{a.out}_blueprint", theirs)]
+    ran = {
+        "miniserve": {
+            "kv_pool_tokens": values(*(r.get("kv_pool_tokens") for r in ours)),
+            "max_running": values(*(e.get("max_running") for e in ours_eng)),
+            "cuda_graph_max_bs": values(*(e.get("cuda_graph_max_bs") for e in ours_eng)),
+            "prefill_budget": values(*(r.get("chunked_prefill_size") for r in ours))
+            or values(*(e.get("max_prefill_tokens") for e in ours_eng)),
+        },
+        "minisgl": {k: values(*(s[k] for s in theirs_eng)) for k in ALIGNED},
+    }
+    aligned_on, differ = {}, {}
+    for key in ALIGNED:
+        here, there = ran["miniserve"][key], ran["minisgl"][key]
+        if len(here) == 1 and here == there:
+            aligned_on[key] = next(iter(here))
+        else:
+            differ[key] = {"miniserve": sorted(here), "minisgl": sorted(there)}
+    if differ:
+        raise SystemExit("the two arms did not run with the same settings "
+                         f"(an empty list: not recorded): {differ}")
+
     keys = ("output_tok_s", "ttft_p50_ms", "ttft_p95_ms", "itl_p50_ms", "itl_p99_ms", "e2e_mean_ms")
     table_rows = []
     for key in keys:
@@ -462,7 +516,7 @@ def table(argv: list[str]) -> int:
                 "runs": len(rows), "run_ids": sorted({r["run_id"] for r in rows})}
 
     record = {
-        "aligned_on": ALIGNED,
+        "aligned_on": aligned_on,
         "not_alignable": UNALIGNABLE,
         "blueprint_commit": BLUEPRINT_COMMIT,
         "miniserve_arm": a.arm,
