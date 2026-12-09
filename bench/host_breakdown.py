@@ -31,6 +31,12 @@ allocator instead, binding crossing included.
 
 Results of this script on an L40S: ``results/l40s/m5_7_host_breakdown_*.json``.
 
+With ``--json X.json`` a sidecar ``X.sidecar.json`` is written next to it
+(``bench.radix_host.write_host_sidecar``): commit, CPU, Python and its build
+configuration, lock file, image, instance and merge-gate verdict, with the
+run's arguments and device as ``config``; no GPU preflight or GPU sampling
+(host timings).
+
 Usage: python -m bench.host_breakdown --batches 32 128 248 --block-backend cpp --json out.json
 """
 
@@ -45,6 +51,7 @@ import time
 import flashinfer
 import torch
 
+from bench.radix_host import host_environment, write_host_sidecar
 from miniserve.cache.backend import allocator_class
 from miniserve.cache.kv_cache import KVCacheManager
 from miniserve.cache.packing import PackedTables
@@ -261,10 +268,16 @@ def main() -> None:
     args = ap.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    run_id = time.strftime("%Y%m%dT%H%M%S")
+    env = host_environment(gpu=device.type == "cuda") if args.json else None
     print(f"device={device}  torch={torch.__version__}  ctx={args.ctx}  steps={args.steps}  "
           f"radix={not args.no_radix}  backend={args.block_backend}")
     if args.micro:
         micro(args.block_backend, args.json)
+        if args.json:
+            warmup = dict(runs=0, note="none: the mean over 200,000 allocate(1) + free(1) pairs, "
+                                       "less an empty-loop baseline")
+            print("sidecar", write_host_sidecar(args.json, run_id, dict(vars(args), device=str(device)), env, warmup))
         return
     results = {}
     for batch in args.batches:
@@ -278,6 +291,8 @@ def main() -> None:
     if args.json:
         with open(args.json, "w") as f:
             json.dump(results, f, indent=2)
+        warmup = dict(runs=0, note="none: per component, the median over --steps steps with both 10% tails trimmed")
+        print("sidecar", write_host_sidecar(args.json, run_id, dict(vars(args), device=str(device)), env, warmup))
 
 
 if __name__ == "__main__":

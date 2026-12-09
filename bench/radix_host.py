@@ -27,6 +27,15 @@ indexed one).
 Results of this script on an L40S: ``results/l40s/m5_7_radix_host_*.json``
 and ``results/l40s/m6_7_radix_host_*.json``.
 
+Next to its JSON (``X.json``) each run writes a sidecar ``X.sidecar.json``
+(``write_host_sidecar``, shared with ``bench/host_breakdown.py``): the same
+record as an engine run's (``bench/sidecar.py``: commit, CPU, Python, lock
+file, image, instance, merge-gate verdict) plus the interpreter's build
+configuration and the host's CPU facts (``bench/pybench.py``), with the run's
+arguments as ``config``. Host times depend on the interpreter and the CPU, so
+a number without them cannot be compared across machines. There is no GPU
+preflight and no GPU sampling: these are host timings.
+
 Usage:
   python -m bench.radix_host engine --block-backend cpp --workloads many_small --out engine.json
   python -m bench.radix_host scale --block-backend cpp-walk --out scale.json
@@ -37,6 +46,7 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import platform
 import random
 import statistics
 import subprocess
@@ -325,6 +335,59 @@ def scan_main(args) -> dict:
     return out
 
 
+# --------------------------------------------------------------------------- sidecar
+# Shared with bench/host_breakdown.py. Defined here because this module imports neither torch nor
+# FlashInfer at load time, so that ``scale`` runs on a CPU-only host.
+
+NOT_SAMPLED = "host-side timings: no GPU preflight and no GPU clock sampling"
+
+
+def host_environment(gpu: bool) -> dict:
+    """The sidecar's ``environment`` for a host-side measurement, taken when the run starts.
+
+    With ``gpu`` (the process runs on the GPU): ``bench.sidecar.environment()``, exactly what an
+    engine run records (commit, CPU, Python, torch, CUDA, FlashInfer, driver, and the build
+    environment: lock file, compilers, image, instance, package list, merge-gate verdict).
+    Without it: the same less torch, CUDA, FlashInfer and the driver, so nothing here imports torch
+    or needs nvidia-smi. Either way plus ``python_build`` (the interpreter's version and build
+    configuration) and ``host`` (CPU count, container CPU quota, CPU model and clock), from
+    ``bench.pybench``, because host times depend on both.
+    """
+    from bench import sidecar
+    from bench.pybench import host_facts, interpreter_facts
+
+    host = host_facts()
+    if gpu:
+        env = sidecar.environment()
+    else:
+        commit, dirty = sidecar.harness_commit()
+        env = dict(git_commit=commit, git_dirty=dirty, python=platform.python_version(),
+                   cpu=host["cpu_model"] or "unknown", **sidecar.build_environment())
+    return dict(env, python_build=interpreter_facts(), host=host)
+
+
+def write_host_sidecar(json_path: str, run_id: str, config: dict, environment: dict, warmup: dict) -> str:
+    """Write the sidecar of a host measurement next to its JSON: ``X.json`` -> ``X.sidecar.json``.
+
+    One sidecar per JSON, overwritten with it, so the two always describe the same run.
+    ``bench.sidecar.write_sidecar`` refuses a record without a preflight, a warm-up and GPU samples;
+    a host measurement has no GPU preflight or GPU samples, and those two fields say so.
+    """
+    from bench import sidecar
+
+    base = json_path[: -len(".json")] if json_path.endswith(".json") else json_path
+    path = f"{base}.sidecar.json"
+    sidecar.write_sidecar(path, dict(
+        run_id=run_id,
+        config=config,
+        environment=environment,
+        preflight=dict(skipped=NOT_SAMPLED),
+        warmup=warmup,
+        gpu_during_runs=dict(skipped=NOT_SAMPLED),
+    ))
+    return path
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("mode", choices=["engine", "scale"])
@@ -336,12 +399,21 @@ def main() -> int:
     ap.add_argument("--shapes", nargs="+", default=["unique", "chat", "fine"])
     ap.add_argument("--num-blocks", type=int, default=335435 // BLOCK_SIZE)
     args = ap.parse_args()
+    run_id = time.strftime("%Y%m%dT%H%M%S")
+    env = host_environment(gpu=args.mode == "engine")
     data = engine_main(args) if args.mode == "engine" else scan_main(args)
     data["git_commit"] = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     data["argv"] = sys.argv[1:]
     with open(args.out, "w") as f:
         json.dump(data, f, indent=1)
     print("wrote", args.out)
+    if args.mode == "engine":
+        warmup = dict(runs=1, note="per workload and policy, one untimed run of the same workload with another "
+                                   "seed before the timed reps; the tree is cleared before every rep")
+    else:
+        warmup = dict(runs=0, note="none: the tree is built first, then each operation is the median of its "
+                                   "repeated calls")
+    print("sidecar", write_host_sidecar(args.out, run_id, vars(args), env, warmup))
     return 0
 
 
