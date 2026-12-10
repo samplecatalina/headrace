@@ -118,11 +118,12 @@ cal_decode() {   # model, fused_ops, batch: unique prompts of 128 tokens, 256 ou
   cal_offline decode_step_ms "$2" decode_step_ms "$1" --model "$(kv model "$1")" $fused --workload unique \
     --groups "$b" --per-group 1 --prefix-len 96 --suffix-len 32 --output-len 256 --max-running "$b" --cuda-graph-max-bs "$b" --rounds 3
 }
-cal_prefill() {  # model, fused_ops, prompt_len: one request, one token out, five times
+cal_prefill() {  # model, fused_ops, prompt_len: one request, one token out, five times, unchunked (one whole prefill)
   local l fused=""; l=$(kv prompt_len "$1"); [ "$(kv fused_ops "$1")" = 1 ] && fused=--fused-ops
   # shellcheck disable=SC2086
   cal_offline prefill_ms "$2" ttft_p50_ms "$1" --model "$(kv model "$1")" $fused --workload unique --groups 1 --per-group 1 \
-    --prefix-len "$((l - 32))" --suffix-len 32 --output-len 1 --max-running 1 --max-prefill-tokens "$((l > 8192 ? l : 8192))" --rounds 5
+    --prefix-len "$((l - 32))" --suffix-len 32 --output-len 1 --max-running 1 --max-prefill-tokens "$((l > 8192 ? l : 8192))" \
+    --chunked-prefill-size 0 --rounds 5
 }
 cal_capacity() { # name + the registering piece's workload arguments: everything at once, requests / span
   # shellcheck disable=SC2086

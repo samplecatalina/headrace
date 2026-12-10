@@ -406,7 +406,7 @@ def test_the_probe_records_every_match_key():
 
 def test_the_shipped_registry_against_the_example():
     items = m10_plan.parse_registry(ROOT / "autodl" / "m10_calib.tsv")  # parses, no item twice
-    assert {i.registered_by for i in items} >= {"m10_0", "m10_2", "m10_3", "m10_4", "m10_5", "m10_6"}
+    assert {i.registered_by for i in items} >= {"m10_0", "m10_2", "m10_3", "m10_4", "m10_5", "m10_6", "m10_8", "m10_9"}
     assert m10_plan.missing(m10_plan.load(EXAMPLE), items) == []
 
 
@@ -479,8 +479,95 @@ def test_m10_6_scale_and_round_half_to_even():
 
 def test_pieces_on_the_example():
     cal = m10_plan.load(EXAMPLE)
-    # 0.6B: placeholders 618144 for every cap-1024 build, sglang 600000 -> floor16(594000); 8B: 392512 and 380000
+    # 0.6B: placeholders 618144 for every cap-1024 build with graphs to 512, sglang 600000 -> floor16(594000);
+    # 8B: 392512 and 380000
     assert m10_plan.PIECES["m10_2"](cal) == {"POOL_06B": 594000, "POOL_8B": 376192}
     assert m10_plan.PIECES["m10_6"](cal) == {"POOL6": 594000, "SCALE6": "18.1274", "G6_UNIQUE": 290, "G6_CHAT": 580,
                                              "G6_MIXED": 290, "LONG6_MIXED": 580, "G6_COLD": 290}
     assert m10_plan.PIECES["m10_4"](cal)["POOL4_EVICT"] == m10_plan.floor16(637264 * 99 // 100) == 630880
+    # placeholders: decode step 5.4 ms at batch 8; prefill 48.05 ms at 4096 (8.9 steps), 96.09 ms at 8192 (17.79)
+    m10_8 = m10_plan.PIECES["m10_8"](cal)
+    assert (m10_8["L8"], m10_8["STALL8"], m10_8["STALL8_REACHED"]) == (8192, "17.79", 1)
+
+
+def test_m10_7_groups():
+    cal = calibration(p_full=[pf("0.6B", 1024, 8192, False, 512, 620000), pf("0.6B", 1024, 8192, True, 512, 1)])
+    # POOL7 = floor16(0.99 x 620000 = 613800) = 613792; groups = round(rho x 613792 / (248 x 8 = 1984)):
+    # 5.24 -> 1621.10, 3.93 -> 1215.83, 2.75 -> 850.77, 1.97 -> 609.46, 1.50 -> 464.06, 1.10 -> 340.31, 0.32 -> 99.00
+    assert m10_plan.PIECES["m10_7"](cal) == {
+        "POOL7": 613792, "RHOS7": "R524 R393 R275 R197 R150 R110 R032",
+        "G7_R524": 1621, "G7_R393": 1216, "G7_R275": 851, "G7_R197": 609, "G7_R150": 464, "G7_R110": 340,
+        "G7_R032": 99}
+    # a tiny pool: floor16(0.99 x 2000) = 1968; 1.50 -> 1.49 and 0.32 -> 0.32 still give one group
+    tiny = m10_plan.PIECES["m10_7"](calibration(p_full=[pf("0.6B", 1024, 8192, False, 512, 2000)]))
+    assert [tiny[f"G7_{t}"] for t in tiny["RHOS7"].split()] == [5, 4, 3, 2, 1, 1, 1]
+
+
+def m10_8_calibration(prefill: dict[int, float], **capacities) -> dict:
+    caps = {"r1_radix_on": 250.0, "r3_short": 120.5, **capacities}
+    return calibration(
+        p_full=[pf("0.6B", 1024, 8192, False, 512, 620000)],
+        decode_step_ms=[{"model": "0.6B", "fused_ops": False, "batch": 8, "decode_step_ms": 5.4},
+                        {"model": "0.6B", "fused_ops": False, "batch": 32, "decode_step_ms": 1.0}],
+        prefill_ms=[{"model": "0.6B", "fused_ops": False, "prompt_len": n, "ttft_ms": ms} for n, ms in prefill.items()]
+        + [{"model": "0.6B", "fused_ops": True, "prompt_len": 2048, "ttft_ms": 1000.0}],
+        capacity=[{"name": name, "req_per_s": value} for name, value in caps.items() if value is not None])
+
+
+def test_m10_8_parameters_stall_reached():
+    # 59.4 / 5.4 is exactly 11 (in floating point 10.999999999999998): reached at 8192. 16384 and
+    # 32768 are not in the calibration and not needed.
+    cal = m10_8_calibration({2048: 21.6, 4096: 43.2, 8192: 59.4})
+    # POOL8 = 613792; G8_R1 = round(2.25 x 613792 / 1152 / 8 = 149.85) = 150; G8_R1S = round(0.8 x 613792 / 9216
+    # = 53.28) = 53, CAP8_R1S = 8 x 53 = 424; RATE8_R2 = 0.172 x 250.0 = 43; RATE8_R3 = 0.53 x 120.5 = 63.865
+    assert m10_plan.PIECES["m10_8"](cal) == {
+        "POOL8": 613792, "G8_R1": 150, "G8_R1S": 53, "CAP8_R1S": 424, "RATE8_R2": "43.000",
+        "L8": 8192, "STALL8": "11.00", "STALL8_REACHED": 1, "RATE8_R3": "63.865"}
+
+
+def test_m10_8_stall_never_reached():
+    # ratios 2048: 1.0, 4096: 2.0, 8192: 4.0, 16384: 8.0, 32768: 54 / 5.4 = 10.0 -- never 11
+    cal = m10_8_calibration({2048: 5.4, 4096: 10.8, 8192: 21.6, 16384: 43.2, 32768: 54.0})
+    out = m10_plan.PIECES["m10_8"](cal)
+    assert (out["L8"], out["STALL8"], out["STALL8_REACHED"]) == (32768, "10.00", 0)
+    # every length up to the answer is read: a gap there is an error, not a skipped length
+    with pytest.raises(PlanError, match="prefill_ms: the calibration has no entry for model=0.6B,fused_ops=0,prompt_len=16384"):
+        m10_plan.plan(m10_8_calibration({2048: 5.4, 4096: 10.8, 8192: 21.6, 32768: 54.0}), "m10_8")
+
+
+def test_m10_8_needs_both_capacities_and_the_decode_step():
+    with pytest.raises(PlanError, match="capacity: the calibration has no entry for name=r3_short"):
+        m10_plan.plan(m10_8_calibration({2048: 59.4}, r3_short=None), "m10_8")
+    with pytest.raises(PlanError, match="capacity: the calibration has no entry for name=r1_radix_on"):
+        m10_plan.plan(m10_8_calibration({2048: 59.4}, r1_radix_on=None), "m10_8")
+    nulled = m10_8_calibration({2048: 59.4})
+    nulled["capacity"][0]["req_per_s"] = None
+    with pytest.raises(PlanError, match="req_per_s is null"):
+        m10_plan.plan(nulled, "m10_8")
+    zero = m10_8_calibration({2048: 59.4})
+    zero["decode_step_ms"][0]["decode_step_ms"] = 0
+    with pytest.raises(PlanError, match="batch=8 is 0, not a positive number"):
+        m10_plan.plan(zero, "m10_8")
+
+
+def m10_9_calibration(p8b: int) -> dict:
+    return calibration(p_full=[pf("0.6B", 1024, 8192, False, 1024, 600000), pf("8B", 1024, 8192, False, 1024, p8b, ws=512),
+                               pf("8B", 1024, 8192, False, 1024, 1),  # default workspace: not the configuration run
+                               pf("0.6B", 1024, 8192, False, 512, 1)])  # graphs to 512: not either
+
+
+def test_m10_9_prefixes():
+    # POOL9_06B = floor16(0.99 x 600000) = 594000; floor(0.95 x 594000 / n) - 288: n = 512 -> 1102 - 288 = 814
+    # (480), n = 1024 -> 551 - 288 = 263. POOL9_8B = floor16(0.99 x 400000) = 396000: n = 256 -> 1469 - 288
+    # = 1181 (480), n = 512 -> 734 - 288 = 446, n = 1024 -> 367 - 288 = 79
+    out = m10_plan.PIECES["m10_9"](m10_9_calibration(400000))
+    caps = (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024)
+    assert out == {"POOL9_06B": 594000, **{f"PREFIX9_06B_{n}": 480 for n in caps[:-1]}, "PREFIX9_06B_1024": 263,
+                   "POOL9_8B": 396000, **{f"PREFIX9_8B_{n}": 480 for n in caps[:-2]}, "PREFIX9_8B_512": 446,
+                   "PREFIX9_8B_1024": 79}
+
+
+def test_m10_9_refuses_a_prefix_too_small():
+    # POOL9_8B = floor16(0.99 x 300000 = 297000) = 296992; floor(0.95 x 296992 / 1024) - 288 = 275 - 288 = -13
+    with pytest.raises(PlanError, match="PREFIX9_8B_1024 .* = -13, under 16"):
+        m10_plan.plan(m10_9_calibration(300000), "m10_9")

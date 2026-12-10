@@ -281,6 +281,32 @@ def engine_pool(cal: dict, name: str, model: str) -> int:
     return _to_int(measured_field("engine", {"name": name}), measured(cal, "engine", name=name, model=model))
 
 
+def _exact(kind: str, keys: dict, value) -> Fraction:
+    """A measured time or rate as the exact fraction of its decimal form, so that a ratio compared
+    with a threshold agrees with the same comparison done by hand; it has to be a positive number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        raise PlanError(f"{kind}: {describe(keys)} is {value!r}, not a positive number")
+    return Fraction(str(value))
+
+
+def prefill_ms(cal: dict, model: str, fused_ops: bool, prompt_len: int) -> Fraction:
+    """The time to first token (ms) of one request of prompt_len tokens, alone in the engine."""
+    keys = {"model": model, "fused_ops": fused_ops, "prompt_len": prompt_len}
+    return _exact("prefill_ms", keys, measured(cal, "prefill_ms", **keys))
+
+
+def decode_step_ms(cal: dict, model: str, fused_ops: bool, batch: int) -> Fraction:
+    """The decode step time (ms) with batch requests running."""
+    keys = {"model": model, "fused_ops": fused_ops, "batch": batch}
+    return _exact("decode_step_ms", keys, measured(cal, "decode_step_ms", **keys))
+
+
+def capacity(cal: dict, name: str) -> Fraction:
+    """The capacity (requests/s) of a registered workload arriving all at once."""
+    keys = {"name": name}
+    return _exact("capacity", keys, measured(cal, "capacity", **keys))
+
+
 # ---------------------------------------------------------------------------------------------
 # Pieces: one parameter function each
 
@@ -428,6 +454,120 @@ def _m10_6(cal: dict) -> dict[str, str | int | float]:
     return {"POOL6": pool, "SCALE6": f"{float(scale):.4f}",
             "G6_UNIQUE": round(16 * scale), "G6_CHAT": round(32 * scale),
             "G6_MIXED": round(16 * scale), "LONG6_MIXED": round(32 * scale), "G6_COLD": round(16 * scale)}
+
+
+# The scheduling-policy workload: groups of 8 sharing a 512-token prefix, 32-token suffixes, a
+# quarter of the requests 512 tokens out and the rest 32. On average a request holds
+# 512 / 8 + 32 + 0.75 x 32 + 0.25 x 512 = 64 + 32 + 24 + 128 = 248 tokens.
+TOKENS7 = 248
+PER_GROUP7 = 8
+# Target loads rho_on, largest first: the three pools of the laptop-GPU runs, the three of the
+# cluster runs, and points between them. A tag is the value without its decimal point.
+RHOS7 = ("5.24", "3.93", "2.75", "1.97", "1.50", "1.10", "0.32")
+
+
+@piece("m10_7")
+def _m10_7(cal: dict) -> dict[str, str | int | float]:
+    """Scheduling policies on the policy workload at seven loads, one pool for all of them.
+
+    POOL7 = floor16(0.99 x P_full(0.6B, 1024 running, 8192 prefill tokens, reference operators,
+    graphs to 512)), the item m10_3 registered. The load rho_on is the tokens the workload holds
+    (groups x prefix + requests x suffix + all output) over the pool; at 248 tokens per request
+    and 8 requests per group, G7_R<tag> = max(1, round(rho x POOL7 / (248 x 8))) groups give
+    rho_on = rho for rho in 5.24, 3.93, 2.75, 1.97, 1.50, 1.10, 0.32 (tags R524 ... R032; at least
+    one group however small the pool). RHOS7 lists the tags in that order, for the job script to
+    loop over.
+    """
+    pool = pool_below(p_full(cal, "0.6B", 1024, 8192, graph_max_bs=512))
+    out: dict[str, str | int | float] = {"POOL7": pool}
+    tags = []
+    for rho in RHOS7:
+        tag = "R" + rho.replace(".", "")
+        tags.append(tag)
+        out[f"G7_{tag}"] = max(1, round(Fraction(rho) * pool / (TOKENS7 * PER_GROUP7)))
+    out["RHOS7"] = " ".join(tags)
+    return out
+
+
+# Radix cache and chunked prefill: requests of 1,024 + 64 tokens in and 64 out, 1,152 tokens at
+# full length, in groups of 8 sharing the 1,024-token prefix.
+TOKENS8 = 1152
+PER_GROUP8 = 8
+RHO8_OFF = Fraction(9, 4)  # pools the requests would fill without the prefix cache
+RHO8_FITS = Fraction(4, 5)  # ... with every request fitting even without it
+U8_RADIX = Fraction(172, 1000)  # arrival rate over capacity of the earlier light-load radix run
+U8_CHUNKED = Fraction(53, 100)  # ... of the earlier chunked-prefill run
+STALL8_TARGET = 11  # prefill time of the long prompt over a decode step, in the earlier chunked-prefill run
+LENGTHS8 = (2048, 4096, 8192, 16384, 32768)  # the longest stays within the model's 40,960 positions
+
+
+@piece("m10_8")
+def _m10_8(cal: dict) -> dict[str, str | int | float]:
+    """Radix cache and chunked prefill at the engine level, each workload sized by the quantity
+    that decides the effect.
+
+    POOL8 = floor16(0.99 x P_full(0.6B, 1024 running, 8192 prefill tokens, reference operators,
+    graphs to 512)), the item m10_3 registered.
+    G8_R1 = round(2.25 x POOL8 / 1152 / 8) groups of 8: the requests would fill 2.25 pools without
+    the prefix cache and about half a pool with it (radix all at once; chunking with one batch of
+    prefills). G8_R1S = round(0.8 x POOL8 / 1152 / 8) and CAP8_R1S = 8 x G8_R1S, the running cap
+    equal to the request count: everything fits without the cache too, leaving only the skipped
+    prefill. RATE8_R2 = 0.172 x capacity('r1_radix_on') req/s (3 decimals): the R1 workload at the
+    earlier run's fraction of capacity.
+    L8, the long prompt among short requests, is the shortest length in 2048, 4096, 8192, 16384,
+    32768 whose stall ratio prefill_ms(0.6B, reference, L) / decode_step_ms(0.6B, reference,
+    batch 8) is at least 11, the earlier run's; when none is, 32768 with STALL8_REACHED = 0.
+    STALL8 is the ratio at L8 (2 decimals); lengths above L8 are not read. RATE8_R3 = 0.53 x
+    capacity('r3_short') req/s (3 decimals): the capacity of the short requests alone (512
+    prompts of 256 tokens, 128 out, all at once) stands for that of the whole workload, whose
+    long prompts are one request in eight.
+    """
+    pool = pool_below(p_full(cal, "0.6B", 1024, 8192, graph_max_bs=512))
+    groups_fits = round(RHO8_FITS * pool / TOKENS8 / PER_GROUP8)
+    step = decode_step_ms(cal, "0.6B", False, PER_GROUP8)
+    reached = False
+    for length in LENGTHS8:
+        ratio = prefill_ms(cal, "0.6B", False, length) / step
+        if ratio >= STALL8_TARGET:
+            reached = True
+            break
+    return {"POOL8": pool,
+            "G8_R1": round(RHO8_OFF * pool / TOKENS8 / PER_GROUP8),
+            "G8_R1S": groups_fits, "CAP8_R1S": PER_GROUP8 * groups_fits,
+            "RATE8_R2": f"{float(U8_RADIX * capacity(cal, 'r1_radix_on')):.3f}",
+            "L8": length, "STALL8": f"{float(ratio):.2f}", "STALL8_REACHED": int(reached),
+            "RATE8_R3": f"{float(U8_CHUNKED * capacity(cal, 'r3_short')):.3f}"}
+
+
+# CUDA Graph x overlap sweep: running caps, and the earlier workload's 480-token prefix with a
+# 32-token suffix and 256 tokens out.
+CAPS9 = (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024)
+PREFIX9_MAX, SUFFIX9, OUTPUT9 = 480, 32, 256
+FILL9 = Fraction(95, 100)
+
+
+@piece("m10_9")
+def _m10_9(cal: dict) -> dict[str, str | int | float]:
+    """CUDA Graph x overlap over running caps 1 to 1024, 0.6B and 8B, one pool per model.
+
+    POOL9_06B = floor16(0.99 x P_full(0.6B, 1024 running, 8192 prefill tokens, reference
+    operators, graphs to 1024)); POOL9_8B the same for 8B with the 512 MiB workspace. Graphs to
+    1024 take the most memory, so that pool fits every cap and graph bucket. For each cap n:
+    PREFIX9_<model>_<n> = min(480, floor(0.95 x POOL9 / n) - 32 - 256): the earlier 480-token
+    prefix while n requests at full length fit in 95% of the pool, shorter beyond it, so no
+    request is preempted; a prefix under 16 tokens is an error.
+    """
+    out: dict[str, str | int | float] = {}
+    for tag, model, ws in (("06B", "0.6B", None), ("8B", "8B", WS_8B)):
+        pool = pool_below(p_full(cal, model, 1024, 8192, graph_max_bs=1024, attn_workspace_mb=ws))
+        out[f"POOL9_{tag}"] = pool
+        for n in CAPS9:
+            prefix = min(PREFIX9_MAX, math.floor(FILL9 * pool / n) - SUFFIX9 - OUTPUT9)
+            if prefix < BLOCK_TOKENS:
+                raise PlanError(f"m10_9: PREFIX9_{tag}_{n} = floor(0.95 x {pool} / {n}) - {SUFFIX9} - {OUTPUT9} = "
+                                f"{prefix}, under {BLOCK_TOKENS} tokens: the pool is too small for {n} running requests")
+            out[f"PREFIX9_{tag}_{n}"] = prefix
+    return out
 
 
 def plan(cal: dict, name: str) -> list[str]:

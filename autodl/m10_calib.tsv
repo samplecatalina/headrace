@@ -32,3 +32,18 @@ p_full	model=8B,max_running=32,max_prefill_tokens=8192,fused_ops=1,spec_draft=sa
 # m10_6 (also the 0.6B cap-1024 reference-operator item of m10_3)
 p_full	model=0.6B,max_running=1024,max_prefill_tokens=8192,fused_ops=1,spec_draft=-,graph_max_bs=512,attn_workspace_mb=-,spec_gamma=-	m10_6
 engine	name=minisgl,model=0.6B	m10_6	--max-running 1024 --cuda-graph-max-bs 512
+# m10_7: no item of its own (POOL7 is the 0.6B cap-1024 reference-operator item of m10_3)
+# m10_8 (also the 0.6B cap-1024 reference-operator item of m10_3). The calibration step cannot
+# evaluate formulas, so each capacity workload is written out in full; the group count of
+# r1_radix_on is the one for a 600,000-token pool
+prefill_ms	model=0.6B,fused_ops=0,prompt_len=2048	m10_8
+prefill_ms	model=0.6B,fused_ops=0,prompt_len=4096	m10_8
+prefill_ms	model=0.6B,fused_ops=0,prompt_len=8192	m10_8
+prefill_ms	model=0.6B,fused_ops=0,prompt_len=16384	m10_8
+prefill_ms	model=0.6B,fused_ops=0,prompt_len=32768	m10_8
+decode_step_ms	model=0.6B,fused_ops=0,batch=8	m10_8
+capacity	name=r1_radix_on	m10_8	--workload shared --groups 147 --per-group 8 --prefix-len 1024 --suffix-len 64 --output-len 64 --max-running 1024 --cuda-graph-max-bs 512
+capacity	name=r3_short	m10_8	--workload unique --groups 64 --per-group 8 --prefix-len 224 --suffix-len 32 --output-len 128 --max-running 1024 --cuda-graph-max-bs 512
+# m10_9
+p_full	model=0.6B,max_running=1024,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=1024,attn_workspace_mb=-,spec_gamma=-	m10_9
+p_full	model=8B,max_running=1024,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=1024,attn_workspace_mb=512,spec_gamma=-	m10_9

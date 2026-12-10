@@ -4,7 +4,7 @@
   "commit": "",
   "boot_id": "",
   "created": "",
-  "note": "Example calibration for dry runs and rehearsals only; formal runs refuse it. p_full and decode_step_ms come from the H800 M9 results named in each entry's 'from' (p_full: results/h800/m9_*.sidecar.json with a kv_profile, tokens = max_blocks x 16; decode_step_ms: overlap-on rows of results/h800/m9_3_overlap_engine.csv, median per configuration, batch = the run's max_running). attn_workspace_mb is 512 on every 8B entry (M9 ran 8B with --attn-workspace-mb 512) and null (the engine's default) on 0.6B; spec_gamma is null throughout (M9 left it at its default). Everything M9 did not measure is a placeholder ('from': 'placeholder', 0.97 x the nearest measured configuration, named in its note): l2_bytes (50000000), the pools at max_running 512 and 1024, with a 16384-token prefill budget, with fused operators, at gamma 6 and with the target as its own draft, prefill_ms, capacity and engines, and pybench (an object with null fields, so that check sees the item present).",
+  "note": "Example calibration for dry runs and rehearsals only; formal runs refuse it. p_full and decode_step_ms come from the H800 M9 results named in each entry's 'from' (p_full: results/h800/m9_*.sidecar.json with a kv_profile, tokens = max_blocks x 16; decode_step_ms: overlap-on rows of results/h800/m9_3_overlap_engine.csv, median per configuration, batch = the run's max_running). attn_workspace_mb is 512 on every 8B entry (M9 ran 8B with --attn-workspace-mb 512) and null (the engine's default) on 0.6B; spec_gamma is null throughout (M9 left it at its default). Everything M9 did not measure is a placeholder ('from': 'placeholder', 0.97 x the nearest measured configuration unless its note gives another derivation, named in its note): l2_bytes (50000000), the pools at max_running 512 and 1024, with a 16384-token prefill budget, with fused operators, at gamma 6 and with the target as its own draft, prefill_ms, capacity and engines, and pybench (an object with null fields, so that check sees the item present).",
   "l2_bytes": 50000000,
   "p_full": [
     {
@@ -132,13 +132,13 @@
       "graph_max_bs": 1024,
       "attn_workspace_mb": null,
       "spec_gamma": null,
-      "max_blocks": 38634,
-      "tokens": 618144,
-      "tokens_usable": 618144,
+      "max_blocks": 38247,
+      "tokens": 611952,
+      "tokens_usable": 611952,
       "graph_bytes": null,
       "startup_ok": true,
       "from": "placeholder",
-      "note": "placeholder for dry runs only: floor16(0.97 x 637264), the measured tokens at max_running 256, graph_max_bs = max_running"
+      "note": "placeholder for dry runs only: floor16(0.99 x 618144), the placeholder of the same configuration with graphs to 512 (graphs to 1024 take more memory, so a smaller pool)"
     },
     {
       "model": "0.6B",
@@ -639,13 +639,13 @@
       "graph_max_bs": 1024,
       "attn_workspace_mb": 512,
       "spec_gamma": null,
-      "max_blocks": 24532,
-      "tokens": 392512,
-      "tokens_usable": 392512,
+      "max_blocks": 24286,
+      "tokens": 388576,
+      "tokens_usable": 388576,
       "graph_bytes": null,
       "startup_ok": true,
       "from": "placeholder",
-      "note": "placeholder for dry runs only: floor16(0.97 x 404656), the measured tokens at max_running 128 (the largest max_running measured for 8B; no 256 run), graph_max_bs = max_running"
+      "note": "placeholder for dry runs only: floor16(0.99 x 392512), the placeholder of the same configuration with graphs to 512 (graphs to 1024 take more memory, so a smaller pool)"
     },
     {
       "model": "8B",
@@ -742,9 +742,42 @@
     {
       "model": "0.6B",
       "fused_ops": false,
+      "prompt_len": 2048,
+      "ttft_ms": 24.02,
+      "from": "placeholder",
+      "note": "placeholder for dry runs only: 204.2 ms x 2048 / 17408, linear in the prompt length from results/h800/m9_1_warmup.csv run 20261203T151501 (0.6B, 32 prompts of 1,088 tokens at once, median TTFT p50 204.2 ms, taken as the time to prefill half of the 34,816 prompt tokens)"
+    },
+    {
+      "model": "0.6B",
+      "fused_ops": false,
       "prompt_len": 4096,
-      "ttft_ms": 100.0,
-      "from": "placeholder"
+      "ttft_ms": 48.05,
+      "from": "placeholder",
+      "note": "placeholder for dry runs only: 204.2 ms x 4096 / 17408, linear in the prompt length from results/h800/m9_1_warmup.csv run 20261203T151501 (0.6B, 32 prompts of 1,088 tokens at once, median TTFT p50 204.2 ms, taken as the time to prefill half of the 34,816 prompt tokens)"
+    },
+    {
+      "model": "0.6B",
+      "fused_ops": false,
+      "prompt_len": 8192,
+      "ttft_ms": 96.09,
+      "from": "placeholder",
+      "note": "placeholder for dry runs only: 204.2 ms x 8192 / 17408, linear in the prompt length from results/h800/m9_1_warmup.csv run 20261203T151501 (0.6B, 32 prompts of 1,088 tokens at once, median TTFT p50 204.2 ms, taken as the time to prefill half of the 34,816 prompt tokens)"
+    },
+    {
+      "model": "0.6B",
+      "fused_ops": false,
+      "prompt_len": 16384,
+      "ttft_ms": 192.19,
+      "from": "placeholder",
+      "note": "placeholder for dry runs only: 204.2 ms x 16384 / 17408, linear in the prompt length from results/h800/m9_1_warmup.csv run 20261203T151501 (0.6B, 32 prompts of 1,088 tokens at once, median TTFT p50 204.2 ms, taken as the time to prefill half of the 34,816 prompt tokens)"
+    },
+    {
+      "model": "0.6B",
+      "fused_ops": false,
+      "prompt_len": 32768,
+      "ttft_ms": 384.38,
+      "from": "placeholder",
+      "note": "placeholder for dry runs only: 204.2 ms x 32768 / 17408, linear in the prompt length from results/h800/m9_1_warmup.csv run 20261203T151501 (0.6B, 32 prompts of 1,088 tokens at once, median TTFT p50 204.2 ms, taken as the time to prefill half of the 34,816 prompt tokens)"
     },
     {
       "model": "8B",
@@ -760,6 +793,20 @@
       "req_per_s": 10.0,
       "run_id": "",
       "from": "placeholder"
+    },
+    {
+      "name": "r1_radix_on",
+      "req_per_s": 281.17,
+      "run_id": "",
+      "from": "placeholder",
+      "note": "placeholder for dry runs only: requests / span_s, median over the python-backend rows of results/h800/m9_4_radix.csv (0.6B, shared prefixes, 1,024 groups x 4, prefix 512, suffix 32, 32 out, all at once, radix on), not rescaled to this workload"
+    },
+    {
+      "name": "r3_short",
+      "req_per_s": 145.95,
+      "run_id": "",
+      "from": "placeholder",
+      "note": "placeholder for dry runs only: requests / span_s, median over the fused_off rows of results/h800/m9_6_bp_unique.csv (0.6B, 256 unique prompts of 128 tokens, 96 out, all at once), not rescaled to this workload"
     }
   ],
   "engines": [
