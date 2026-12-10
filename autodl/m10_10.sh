@@ -93,7 +93,7 @@ extra_of() {
 NS=("$NSYS" profile -t "cuda,nvtx" --cuda-graph-trace=node --cuda-memory-usage=false)
 
 if part engine; then
-  C=(--workload unique --prefix-len 480 --suffix-len 32 --output-len "$OUTPUT_LEN" --rounds "$ROUNDS" --results-dir "$RESULTS")
+  C=(--workload unique --prefix-len 480 --suffix-len 32 --output-len "$OUTPUT_LEN" --rounds "$ROUNDS" --warmup-min-s 30 --results-dir "$RESULTS")
   for model in $MODELS; do
     extra_of "$model"
     for n in $CAPS; do

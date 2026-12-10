@@ -51,7 +51,7 @@ if [ -n "$REHEARSAL" ]; then
 fi
 POOL5="" POOL5_SELF=""
 
-BASE=(--model 8B --attn-workspace-mb 512 --warmup-max-s 300)
+BASE=(--model 8B --attn-workspace-mb 512 --warmup-min-s 30 --warmup-max-s 300)
 MEASURE=("${BASE[@]}" --rounds "$ROUNDS" --results-dir "$RESULTS")
 # Built at gamma 6, the configuration the calibrated pool was probed with (the arms switch gamma
 # afterwards); the measured arms are the same either way.

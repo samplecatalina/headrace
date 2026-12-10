@@ -34,7 +34,9 @@ exec > >(tee -a "$LOG") 2>&1
 export PIECE_DIR
 
 # Timeout of a stage, hours: three times its estimate; 12 until a piece has an estimate.
-declare -A HOURS=([check]=1 [anchors]=3 [rehearsal]=8 [calibrate]=8)
+declare -A HOURS=([check]=1 [anchors]=3 [rehearsal]=8 [calibrate]=8 [m10_1]=4
+  [m10_2]=27 [m10_3]=28 [m10_4]=8 [m10_5]=18 [m10_6]=9 [m10_7]=11 [m10_8]=3 [m10_9]=8
+  [m10_10]=4 [m10_11]=3 [m10_12]=18)
 hours() { echo "${HOURS[$1]:-12}"; }
 want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 
