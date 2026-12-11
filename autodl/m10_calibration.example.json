@@ -680,6 +680,23 @@
       "startup_ok": true,
       "from": "placeholder",
       "note": "placeholder for dry runs only: floor16(0.97 x 404656), the measured tokens of 8B at max_running 128, prefill 8192, graphs to 128, workspace 512 MiB (the largest cap measured for 8B)"
+    },
+    {
+      "model": "0.6B",
+      "max_running": 1024,
+      "max_prefill_tokens": 32768,
+      "fused_ops": false,
+      "spec_draft": null,
+      "graph_max_bs": 512,
+      "attn_workspace_mb": null,
+      "spec_gamma": null,
+      "max_blocks": 38247,
+      "tokens": 611952,
+      "tokens_usable": 611952,
+      "graph_bytes": null,
+      "startup_ok": true,
+      "from": "placeholder",
+      "note": "the prefill-16384 entry x 0.99 (a larger prefill budget raises the activation peak)"
     }
   ],
   "decode_step_ms": [

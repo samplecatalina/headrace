@@ -47,3 +47,4 @@ capacity	name=r3_short	m10_8	--workload unique --groups 64 --per-group 8 --prefi
 # m10_9
 p_full	model=0.6B,max_running=1024,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=1024,attn_workspace_mb=-,spec_gamma=-	m10_9
 p_full	model=8B,max_running=1024,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=1024,attn_workspace_mb=512,spec_gamma=-	m10_9
+p_full	model=0.6B,max_running=1024,max_prefill_tokens=32768,fused_ops=0,spec_draft=-,graph_max_bs=512,attn_workspace_mb=-,spec_gamma=-	m10_8

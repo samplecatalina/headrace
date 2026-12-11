@@ -520,7 +520,9 @@ def _m10_8(cal: dict) -> dict[str, str | int | float]:
     STALL8 is the ratio at L8 (2 decimals); lengths above L8 are not read. RATE8_R3 = 0.53 x
     capacity('r3_short') req/s (3 decimals): the capacity of the short requests alone (512
     prompts of 256 tokens, 128 out, all at once) stands for that of the whole workload, whose
-    long prompts are one request in eight.
+    long prompts are one request in eight. POOL8_R3 = floor16(0.99 x P_full(0.6B, 1024, max(8192,
+    L8) prefill tokens, reference operators, graphs to 512)): the long-prompt row runs with a
+    prefill budget of max(8192, L8), whose larger activation peak leaves a smaller pool.
     """
     pool = pool_below(p_full(cal, "0.6B", 1024, 8192, graph_max_bs=512))
     groups_fits = round(RHO8_FITS * pool / TOKENS8 / PER_GROUP8)
@@ -536,7 +538,8 @@ def _m10_8(cal: dict) -> dict[str, str | int | float]:
             "G8_R1S": groups_fits, "CAP8_R1S": PER_GROUP8 * groups_fits,
             "RATE8_R2": f"{float(U8_RADIX * capacity(cal, 'r1_radix_on')):.3f}",
             "L8": length, "STALL8": f"{float(ratio):.2f}", "STALL8_REACHED": int(reached),
-            "RATE8_R3": f"{float(U8_CHUNKED * capacity(cal, 'r3_short')):.3f}"}
+            "RATE8_R3": f"{float(U8_CHUNKED * capacity(cal, 'r3_short')):.3f}",
+            "POOL8_R3": pool if length <= 8192 else pool_below(p_full(cal, "0.6B", 1024, length, graph_max_bs=512))}
 
 
 # CUDA Graph x overlap sweep: running caps, and the earlier workload's 480-token prefix with a

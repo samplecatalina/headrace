@@ -522,14 +522,20 @@ def test_m10_8_parameters_stall_reached():
     # = 53.28) = 53, CAP8_R1S = 8 x 53 = 424; RATE8_R2 = 0.172 x 250.0 = 43; RATE8_R3 = 0.53 x 120.5 = 63.865
     assert m10_plan.PIECES["m10_8"](cal) == {
         "POOL8": 613792, "G8_R1": 150, "G8_R1S": 53, "CAP8_R1S": 424, "RATE8_R2": "43.000",
-        "L8": 8192, "STALL8": "11.00", "STALL8_REACHED": 1, "RATE8_R3": "63.865"}
+        "L8": 8192, "STALL8": "11.00", "STALL8_REACHED": 1, "RATE8_R3": "63.865",
+        "POOL8_R3": 613792}  # L8 within the 8192 budget: the same pool
 
 
 def test_m10_8_stall_never_reached():
     # ratios 2048: 1.0, 4096: 2.0, 8192: 4.0, 16384: 8.0, 32768: 54 / 5.4 = 10.0 -- never 11
     cal = m10_8_calibration({2048: 5.4, 4096: 10.8, 8192: 21.6, 16384: 43.2, 32768: 54.0})
+    # L8 above the 8192 budget: the long-prompt row needs the pool of a 32768-token prefill budget
+    with pytest.raises(PlanError, match="p_full: the calibration has no entry for model=0.6B,max_running=1024,max_prefill_tokens=32768"):
+        m10_plan.PIECES["m10_8"](cal)
+    cal["p_full"].append(pf("0.6B", 1024, 32768, False, 512, 500000))
     out = m10_plan.PIECES["m10_8"](cal)
     assert (out["L8"], out["STALL8"], out["STALL8_REACHED"]) == (32768, "10.00", 0)
+    assert out["POOL8_R3"] == 494992  # floor16(0.99 x 500000)
     # every length up to the answer is read: a gap there is an error, not a skipped length
     with pytest.raises(PlanError, match="prefill_ms: the calibration has no entry for model=0.6B,fused_ops=0,prompt_len=16384"):
         m10_plan.plan(m10_8_calibration({2048: 5.4, 4096: 10.8, 8192: 21.6, 32768: 54.0}), "m10_8")
