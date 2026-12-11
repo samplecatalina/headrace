@@ -34,8 +34,8 @@ export TMPDIR=$TMP
 M10_SH=(autodl/m10_lib.sh autodl/m10_0.sh autodl/m10_chain.sh autodl/static_check.sh)
 for f in autodl/m10_[1-9]*.sh; do [ -f "$f" ] && M10_SH+=("$f"); done
 OLD_SH=(autodl/weights.sh autodl/fetch_modelscope.sh autodl/fetch_github.sh)
-M10_PY=(bench/m10_plan.py bench/pybench.py bench/kv_probe.py bench/ttft_stub.py tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py)
-OLD_PY=(bench/blueprint.py bench/sidecar.py bench/gate.py tests/test_gate.py bench/host_breakdown.py bench/radix_host.py)
+M10_PY=(bench/m10_plan.py bench/pybench.py bench/kv_probe.py bench/ttft_stub.py bench/gemm_bw.py bench/kv_count.py tests/test_step_kv_log.py tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py)
+OLD_PY=(bench/blueprint.py bench/sidecar.py bench/gate.py tests/test_gate.py bench/host_breakdown.py bench/radix_host.py bench/decode_sharing.py bench/offline.py bench/nsys_window.py)
 
 syntax() { local f bad=0; for f in "${M10_SH[@]}" "${OLD_SH[@]}"; do bash -n "$f" || { echo "  $f"; bad=1; }; done; return $bad; }
 # not_worse TOOL FILE: no more findings than the same file at BASE (for files that predate M10).
@@ -52,7 +52,7 @@ not_worse() {
 lint_sh() { local f bad=0; "${SHELLCHECK[@]}" "${M10_SH[@]}" || bad=1; for f in "${OLD_SH[@]}"; do not_worse shellcheck "$f" || bad=1; done; return $bad; }
 lint_py() { local f bad=0; "${RUFF[@]}" "${M10_PY[@]}" || bad=1; for f in "${OLD_PY[@]}"; do not_worse ruff "$f" || bad=1; done; return $bad; }
 compile() { "$PY" -m py_compile "${M10_PY[@]}" "${OLD_PY[@]}"; }
-unit() { PYTHONPATH=$REPO "${PYTEST[@]}" -q -p no:cacheprovider --noconftest tests/test_m10_plan.py tests/test_pybench.py tests/test_gate.py; }
+unit() { PYTHONPATH=$REPO "${PYTEST[@]}" -q -p no:cacheprovider --noconftest tests/test_m10_plan.py tests/test_pybench.py tests/test_gate.py tests/test_step_kv_log.py tests/test_nsys_window.py; }
 # The patch is applied on the instance to a worktree of HEAD: checked against HEAD through a
 # scratch index as well as against the work tree.
 patch_applies() {

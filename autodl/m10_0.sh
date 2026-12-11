@@ -68,7 +68,7 @@ do_anchors() {
   must "anchor: engine, C++ bookkeeping" anchor engine_cpp MINISERVE_BLOCK_BACKEND=cpp -- tests/test_engine.py
   must "anchor: both operator paths, 0.6B (speculative case on its default 1.7B target)" anchor fused_06b -- tests/test_fused.py
   must "anchor: fused speculative case, 8B target" anchor fused_8b MINISERVE_SPEC_ANCHOR_TARGET=8B -- tests/test_fused.py
-  must "M10 tools" anchor tools PYTHONHASHSEED=0 -- tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py tests/test_gate.py
+  must "M10 tools" anchor tools PYTHONHASHSEED=0 -- tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py tests/test_gate.py tests/test_step_kv_log.py
 }
 
 # ---------------------------------------------------------------- rehearse

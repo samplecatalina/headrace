@@ -23,13 +23,22 @@ the whole capture. Inside it:
 Shape, not magnitude: tracing lengthens the host path (M5.7), so step times under nsys are not
 measurements; the numbers that are come from the CSV rows of runs without a profiler.
 
-    python -m bench.nsys_window REPORT [REPORT ...] [--json OUT]
+``--per-step CSV`` writes every ``step`` range of the window as a row: its index (from 0, in time
+order within the window), the text of the mark after it, host time, the GPU time of the work it
+launched (union) and that time by class (``attention``, ``gemm``, ``other``, ``graph``, ``copy``).
+With overlap scheduling the mark names the batch the step read back (launched one step earlier),
+while the GPU work is that of the batch the step launched; ``bench/offline.py --step-kv-log``
+counts at launch with the same indices, so the two files join on the step index. Attention time
+inside replayed CUDA Graphs is visible only in a node-level capture (``node_level`` column).
+
+    python -m bench.nsys_window REPORT [REPORT ...] [--json OUT] [--per-step CSV]
 """
 
 from __future__ import annotations
 
 import argparse
 import bisect
+import csv
 import json
 import os
 import shutil
@@ -176,7 +185,12 @@ class Timeline:
         return [x for _, c in self.launches[i:j] for x in self.by_corr.get(c, ())]
 
 
-def analyse(path: str) -> dict:
+PER_STEP_FIELDS = ("report", "step", "start_ms", "mark", "phase", "batch", "waiting", "host_ms", "gpu_ms", "span_ms",
+                   "attention_ms", "gemm_ms", "other_ms", "graph_ms", "copy_ms", "node_level")
+
+
+def analyse(path: str, per_step: list | None = None) -> dict:
+    """The summary of one report; with ``per_step`` (a list), one dict per step range is appended to it."""
     tl = Timeline(path)
     wname, ws, we = tl.window()
     wall = we - ws
@@ -219,6 +233,15 @@ def analyse(path: str) -> dict:
         rows.append(dict(label=label, waiting=waiting, host=b - a, gpu=sum(y - x for x, y in u),
                          span=(u[-1][1] - u[0][0]) if u else 0, period=period_end - a, busy=busy_p,
                          by_class=_class_times(work)))
+        if per_step is not None:
+            r, cls = rows[-1], rows[-1]["by_class"]
+            per_step.append(dict(
+                report=os.path.basename(path), step=len(rows) - 1, start_ms=_ms(a - ws), mark=text,
+                phase=label.split()[0] if label != "none" else "", batch=int(label.split()[1]) if label != "none" else "",
+                waiting="" if waiting is None else waiting, host_ms=_ms(r["host"]), gpu_ms=_ms(r["gpu"]),
+                span_ms=_ms(r["span"]), **{f"{k}_ms": _ms(cls.get(k, 0)) for k in ("attention", "gemm", "other", "graph", "copy")},
+                node_level=tl.node_level,
+            ))
     out["steps"] = _step_summary(rows)
     if any(r["waiting"] is not None for r in rows):
         out["steps_by_waiting"] = {
@@ -331,13 +354,24 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("reports", nargs="+")
     ap.add_argument("--json", default=None, help="write the results as JSON (a list, one per report)")
+    ap.add_argument("--per-step", default=None, metavar="CSV", help="write one row per step range (all reports)")
     args = ap.parse_args(argv)
-    res = [analyse(p) for p in args.reports]
+    steps: list | None = [] if args.per_step else None
+    res = [analyse(p, steps) for p in args.reports]
     for r in res:
         print(render(r))
     if args.json:
         with open(args.json, "w") as f:
             json.dump(res, f, indent=1)
+    if args.per_step:
+        with open(args.per_step, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(PER_STEP_FIELDS))
+            w.writeheader()
+            w.writerows(steps)
+        print(f"{len(steps)} step rows written to {args.per_step}")
+        if any(not r["node_level"] for r in res):
+            print("note: a graph-level capture shows each graph replay as one interval; attention time inside "
+                  "graphs is in graph_ms (record with --cuda-graph-trace=node to split it)", file=sys.stderr)
     return 0
 
 

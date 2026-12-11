@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 import torch
 
 from bench import sidecar
+from bench.kv_count import StepKvLog
 from bench.profile_hooks import Window, instrument, parse_window, step_label
 from bench import trace_replay as tr_replay
 from miniserve.engine.cli import add_engine_args, add_spec_args, engine_kwargs
@@ -457,6 +458,11 @@ def main() -> int:
                         "(one run of one arm; its rows document the profile and are not measurements)")
     g.add_argument("--nvtx-detail", action="store_true",
                    help="NVTX ranges schedule / preempt / evict around the engine's methods, waiting count in the step mark")
+    g.add_argument("--step-kv-log", default=None, metavar="PATH",
+                   help="diagnostic: append one CSV row per launched batch with decode rows -- step index (from 0 "
+                        "where the measure range opens, as bench.nsys_window --per-step numbers them), decode rows, "
+                        "logical KV tokens and distinct physical blocks behind them (bench/kv_count.py); adds host "
+                        "time per step, so the run's rows document the diagnostic and are not measurements")
     args = ap.parse_args()
     if (args.workload == "trace") != (args.trace is not None):
         ap.error("--trace goes with --workload trace, and only with it")
@@ -466,6 +472,13 @@ def main() -> int:
             window_ab = parse_window(args.profile_window)
         except ValueError as e:
             ap.error(str(e))
+    if args.step_kv_log and (args.spec_draft or args.workload == "trace" or window_ab is not None
+                             or args.attention != "paged"):
+        # A speculative round launches through other paths than the hook; a trace replay drives
+        # steps through its own loop; a profile window would number the profiler's steps from
+        # another point than this log does; only the paged pool has block tables to count.
+        ap.error("--step-kv-log counts the plain engine's steps over the whole measure range on the paged pool: "
+                 "not with --spec-draft, --workload trace, --profile-window or contiguous attention")
 
     pre = sidecar.preflight()  # before loading anything onto the GPU
     args.results_dir = args.results_dir or sidecar.device_profile()[1].results_dir
@@ -529,9 +542,16 @@ def main() -> int:
         if args.nvtx_detail:
             instrument(eng)
         window = Window(*window_ab) if window_ab is not None else None
+        kv_log = None
+        if args.step_kv_log:
+            # Installed where the measure range opens, so that its step indices are the profiler's.
+            kv_log = StepKvLog(eng.runner.allocator.block_size, run_id)
+            kv_log.install(eng)
         torch.cuda.nvtx.range_push("measure")  # profilers can capture just this range
         for k, arm in enumerate(abba(arms, args.rounds)):
             set_arm(eng, arm)
+            if kv_log is not None:
+                kv_log.run, kv_log.arm, kv_log.policy = k, arm, eng.scheduler.policy.name
             eng.scheduler.stats = dict.fromkeys(eng.scheduler.stats, 0)
             if isinstance(eng, SpecEngine):
                 eng.spec_stats = dict.fromkeys(eng.spec_stats, 0)
@@ -604,6 +624,7 @@ def main() -> int:
                     **(tr_replay.summarize(w, trun, pool_tokens) if args.workload == "trace" else {}),
                     # Only on profiled runs, so that the columns of measurement files stay as they are.
                     **({"profile_window": args.profile_window} if window is not None else {}),
+                    **({"step_kv_log": os.path.basename(args.step_kv_log)} if kv_log is not None else {}),
                 )
             )
             print(" ".join(f"{k}={v}" for k, v in rows[-1].items() if k not in ("run_id", "git_commit")), flush=True)
@@ -614,6 +635,12 @@ def main() -> int:
         append_csv(f"{args.results_dir}/{args.out}.calls.csv", call_rows)
     if spec_rows:
         append_csv(f"{args.results_dir}/{args.out}.spec.csv", spec_rows)
+    if kv_log is not None:
+        if kv_log.rows:
+            append_csv(args.step_kv_log, kv_log.rows)
+            print(f"step KV log: {len(kv_log.rows)} rows appended to {args.step_kv_log}")
+        else:
+            print("step KV log: no batch with decode rows was launched; nothing written", file=sys.stderr)
     sidecar.write_sidecar(
         f"{args.results_dir}/{args.out}.{run_id}.sidecar.json",
         dict(

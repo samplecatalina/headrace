@@ -24,7 +24,10 @@ Preflight (idle GPU, before any work):
 
 Clocks cannot be locked on this GPU, so they are recorded instead: SM and
 memory clock, temperature, power draw, power limit and throttle reasons,
-sampled in a background thread while the benchmark runs.
+sampled in a background thread while the benchmark runs. So is NVML's
+``utilization.memory``: the share of the sampling period in which device memory
+was being read or written. It is a coarse activity reading, not a byte count
+or a bandwidth, and it is recorded where a GPU reports it (empty otherwise).
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ from pathlib import Path
 
 FIELDS = (
     "name,clocks.current.sm,clocks.current.memory,temperature.gpu,power.draw,enforced.power.limit,"
-    "clocks_event_reasons.active,utilization.gpu,memory.used"
+    "clocks_event_reasons.active,utilization.gpu,memory.used,utilization.memory"
 )
 
 MAX_IDLE_UTIL = 10  # percent
@@ -92,6 +95,14 @@ class GpuSample:
     reasons: str
     util: int
     mem_used_mib: int
+    mem_util: int | None = None  # utilization.memory, percent; None where the GPU does not report it
+
+
+def _int_or_none(text: str) -> int | None:
+    try:
+        return int(text)
+    except ValueError:  # "[N/A]" on a GPU that does not report the field
+        return None
 
 
 def sample_gpu() -> GpuSample:
@@ -100,10 +111,11 @@ def sample_gpu() -> GpuSample:
         capture_output=True, text=True, timeout=10, check=True,
     ).stdout.splitlines()[0]
     f = [x.strip() for x in out.split(",")]
-    if len(f) != 9:
+    if len(f) != 10:
         raise PreflightError(f"unexpected nvidia-smi output: {out!r}")
     return GpuSample(
-        time.monotonic(), f[0], int(f[1]), int(f[2]), int(f[3]), float(f[4]), float(f[5]), f[6], int(f[7]), int(f[8])
+        time.monotonic(), f[0], int(f[1]), int(f[2]), int(f[3]), float(f[4]), float(f[5]), f[6], int(f[7]), int(f[8]),
+        _int_or_none(f[9]),
     )
 
 
@@ -213,6 +225,7 @@ class GpuSampler:
         def stats(vals):
             return dict(min=min(vals), max=max(vals), mean=round(sum(vals) / len(vals), 2))
 
+        mem_util = [x.mem_util for x in s if x.mem_util is not None]
         return dict(
             num_samples=len(s),
             sm_mhz=stats([x.sm_mhz for x in s]),
@@ -221,6 +234,7 @@ class GpuSampler:
             power_w=stats([x.power_w for x in s]),
             power_limit_w=stats([x.power_limit_w for x in s]),
             clocks_event_reasons=sorted({x.reasons for x in s}),
+            **({"mem_util_pct": stats(mem_util)} if mem_util else {}),
         )
 
 
