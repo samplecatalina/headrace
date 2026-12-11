@@ -38,7 +38,12 @@ manifest_check() {
     [ -n "$DRY" ] && { echo "  manifest has no head commit yet (allowed in a dry run)"; return 0; }
     echo "  autodl/m10_manifest names no head commit"; return 1
   fi
-  [ "$(head_commit)" = "$(git -C "$REPO" rev-parse "$want^{commit}" 2>/dev/null)" ] || { echo "  HEAD $(head_commit) is not the manifest's $want"; return 1; }
+  local head_c; head_c=$(git -C "$REPO" rev-parse "$want^{commit}" 2>/dev/null)
+  if [ -n "$DRY" ]; then   # a dry run on a workstation: the boot's tag may not exist yet, or point elsewhere
+    echo "  manifest head $want -> ${head_c:-unresolved here}, HEAD $(head_commit) (not enforced in a dry run)"; return 0
+  fi
+  [ -n "$head_c" ] || { echo "  the manifest's head $want is not in the repository (bundle)"; return 1; }
+  [ "$(head_commit)" = "$head_c" ] || { echo "  HEAD $(head_commit) is not the manifest's $want ($head_c)"; return 1; }
   [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] || { echo "  the work tree has uncommitted changes"; return 1; }
   [ -z "$img" ] || [ "${MINISERVE_IMAGE_ID:-}" = "$img" ] || { echo "  image ${MINISERVE_IMAGE_ID:-unset}, manifest says $img (echo $img > \$DATA/IMAGE_ID)"; return 1; }
   want=$(manifest gate_ref)
