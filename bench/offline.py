@@ -118,20 +118,26 @@ def mtbench_prompts(model: str, n: int, rng: random.Random) -> tuple[list[list[i
 def chat_prompts(model: str, n: int, rng: random.Random) -> tuple[list[list[int]], frozenset[int]]:
     """``n`` of the template x topic questions in the model's chat format, and the token that ends
     an answer. Only the end-of-turn token: the blueprint stops on its tokenizer's single
-    ``eos_token_id``, and both sides must stop on the same thing."""
+    ``eos_token_id``, and both sides must stop on the same thing.
+
+    There are 512 distinct questions. Up to that many, the first ``n`` in shuffled order. Beyond
+    it (a workload scaled to a larger pool), request ``k`` asks question ``k mod 512`` behind a
+    distinct ``Question k:`` label: every prompt stays different, so no two requests share a
+    cached prompt, and the answer lengths keep the distribution of the 512. The first 512 and the
+    random stream are the same as for ``n <= 512``."""
     from transformers import AutoTokenizer
 
     from miniserve.model.weights import model_path, spec_for
 
     tok = AutoTokenizer.from_pretrained(str(model_path(spec_for(model), download=False)))
     questions = [t.format(topic) for topic in CHAT_TOPICS for t in CHAT_TEMPLATES]
-    if n > len(questions):
-        raise SystemExit(f"the chat workload has {len(questions)} questions, asked for {n}")
+    base = len(questions)
     rng.shuffle(questions)
+    texts = questions[:n] + [f"Question {k + 1}: {questions[k % base]}" for k in range(base, n)]
     prompts = [
         tok.apply_chat_template([{"role": "user", "content": q}], add_generation_prompt=True,
                                 enable_thinking=False, tokenize=True, return_dict=False)
-        for q in questions[:n]
+        for q in texts
     ]
     end = tok.convert_tokens_to_ids("<|im_end|>")
     if end != tok.eos_token_id:
