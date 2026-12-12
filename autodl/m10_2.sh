@@ -15,10 +15,13 @@
 #            adds a 512 MiB attention workspace on the 8B. genai-bench D(1024,256) at concurrency
 #            1 / 32 / 256 / 512 / 1,024, 2 minutes per level with the first 30 s discarded, at most
 #            16,384 requests per level. Results: m10_2_serving_06b, m10_2_serving_8b.
-# diag       Qwen3-0.6B only; its rows never go into the serving results.
+# diag       Qwen3-0.6B only; its rows never go into the serving results, and a diagnostic that
+#            fails is reported as missing without failing the run (the serving sessions of the
+#            boot stay valid).
 #            (d1) The client-side floor of time to first token: bench/ttft_stub.py, this engine's
-#                 HTTP layer over an engine that answers every request with 256 tokens at once (no
-#                 model, no GPU), under the same load at every level -> m10_2_ttft_stub.
+#                 HTTP layer over an engine that answers every request with 256 tokens, the first
+#                 at once and the rest 5 ms later (no model, no GPU), under the same load, one
+#                 invocation of the load generator per level -> m10_2_ttft_stub.
 #            (d2) sglang's request-level timing: the sglang server with --enable-metrics at
 #                 concurrency 256, its /metrics saved as served before and after the load
 #                 (m10_2_sglang_metrics.<run id>.before.txt / .after.txt, run id of the load's
@@ -155,11 +158,16 @@ start_stub() {
   SERVER_PID=$!; wait_up "$PORT" "$log" /server_info '"server": *"miniserve-ttft-stub"'
 }
 stop_stub() { stop_server; [ -n "$DRY" ] || pkill -f "bench.ttft_stub --host" 2>/dev/null; return 0; }
+# d1: one invocation of the load generator per level. genai-bench stops with an error at a level
+# where it could compute no statistics, and bench.serving then writes nothing of that invocation;
+# the other levels must not go with it.
 d1() {
-  local slog; slog=$(server_log ttft-stub)
+  local slog c rc=0; slog=$(server_log ttft-stub)
   start_stub "$slog" --model "$M" --output-tokens 256 || { stop_stub; return 1; }
-  # shellcheck disable=SC2086
-  serving_run ttft-stub miniserve "$slog" m10_2_ttft_stub "$PRE" "${LOADARGS[@]}" --concurrency $D1_CONCURRENCY; local rc=$?
+  for c in $D1_CONCURRENCY; do
+    serving_run ttft-stub miniserve "$slog" m10_2_ttft_stub "$PRE" "${LOADARGS[@]}" --concurrency "$c" \
+      || { el "    no floor at concurrency $c"; rc=1; }
+  done
   stop_stub
   return $rc
 }
@@ -189,11 +197,19 @@ d2() {
   return $rc
 }
 
+# diag NAME CMD...: a diagnostic, as a step that cannot fail the run. What it would have explained
+# stays unexplained, and is listed as missing here and at the end of the log.
+MISSING=()
+diag() {
+  local name=$1; shift
+  el "$name"
+  if "$@"; then el "  $name: ok"; else el "  $name: FAILED (a diagnostic: listed as missing, the run goes on)"; MISSING+=("$name"); fi
+}
 if part diag; then
   use_model 0.6B
   conditions
-  step "diag (d1): client-side floor of time to first token, bench/ttft_stub.py, concurrency $D1_CONCURRENCY" d1
-  step "diag (d2): sglang request-level timing (--enable-metrics), concurrency $D2_CONCURRENCY" d2
+  diag "diag (d1): client-side floor of time to first token, bench/ttft_stub.py, concurrency $D1_CONCURRENCY" d1
+  diag "diag (d2): sglang request-level timing (--enable-metrics), concurrency $D2_CONCURRENCY" d2
   stop_server
 fi
 
@@ -212,4 +228,5 @@ if part timelines; then
   done
 fi
 
+[ ${#MISSING[@]} -eq 0 ] || el "diagnostics missing: ${MISSING[*]}"
 finish
