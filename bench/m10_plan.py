@@ -339,6 +339,11 @@ POOL_MARGIN = Fraction(99, 100)
 # FlashInfer workspace (MiB) the 8B model needs in graph mode on the H800; the engine's default is
 # 128. It comes out of the KV pool, so its pools are calibrated with it.
 WS_8B = 512
+# The 8B speculative verify graphs at 256 running requests and gamma 6 need more: FlashInfer's
+# prefill plan for 256 x 7 query tokens asks for a 652,214,272-byte batch_prefill_tmp_v (the first
+# H800 calibration of M10, where 512 MiB failed). The workspace only has to be large enough: the
+# split decisions depend on the grid size (scheduler.cuh, max_batch_size_if_split), not on it.
+WS_8B_SPEC = 1024
 
 
 def pool_below(*pools: int) -> int:
@@ -420,13 +425,13 @@ def _m10_5(cal: dict) -> dict[str, str | int | float]:
     """Speculative decoding of the 8B target with the 0.6B draft, caps 1 to 256, and self-drafting.
 
     POOL5 = floor16(0.99 x min(P_full(8B, 256 running, 8192 prefill tokens, reference operators,
-    draft 0.6B, graphs to 256, gamma 6, 512 MiB workspace), the same with fused operators)): the
+    draft 0.6B, graphs to 256, gamma 6, 1024 MiB workspace), the same with fused operators)): the
     largest graphs and the most sampled rows (gamma 6) leave the smallest pool, so every cap and
     gamma fits, and the plain and speculative processes share it to keep pool size out of the
-    speedup. POOL5_SELF = floor16(0.99 x P_full(8B, 32, 8192, fused, draft 'same', graphs to 32,
-    gamma 6, 512 MiB)).
+    speedup (they all run with the 1024 MiB workspace, WS_8B_SPEC). POOL5_SELF = floor16(0.99 x
+    P_full(8B, 32, 8192, fused, draft 'same', graphs to 32, gamma 6, 512 MiB)).
     """
-    spec = dict(spec_draft="0.6B", graph_max_bs=256, spec_gamma=6, attn_workspace_mb=WS_8B)
+    spec = dict(spec_draft="0.6B", graph_max_bs=256, spec_gamma=6, attn_workspace_mb=WS_8B_SPEC)
     return {"POOL5": pool_below(*(p_full(cal, "8B", 256, 8192, fused_ops=fused, **spec) for fused in (False, True))),
             "POOL5_SELF": pool_below(p_full(cal, "8B", 32, 8192, fused_ops=True, spec_draft="same", graph_max_bs=32,
                                             spec_gamma=6, attn_workspace_mb=WS_8B))}

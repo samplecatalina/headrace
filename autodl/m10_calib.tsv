@@ -26,8 +26,8 @@ p_full	model=8B,max_running=1024,max_prefill_tokens=8192,fused_ops=0,spec_draft=
 # m10_4 (also the 0.6B cap-1024 item of m10_3 and the cap-256 item of m10_0)
 p_full	model=0.6B,max_running=512,max_prefill_tokens=8192,fused_ops=0,spec_draft=-,graph_max_bs=512,attn_workspace_mb=-,spec_gamma=-	m10_4
 # m10_5
-p_full	model=8B,max_running=256,max_prefill_tokens=8192,fused_ops=0,spec_draft=0.6B,graph_max_bs=256,attn_workspace_mb=512,spec_gamma=6	m10_5
-p_full	model=8B,max_running=256,max_prefill_tokens=8192,fused_ops=1,spec_draft=0.6B,graph_max_bs=256,attn_workspace_mb=512,spec_gamma=6	m10_5
+p_full	model=8B,max_running=256,max_prefill_tokens=8192,fused_ops=0,spec_draft=0.6B,graph_max_bs=256,attn_workspace_mb=1024,spec_gamma=6	m10_5
+p_full	model=8B,max_running=256,max_prefill_tokens=8192,fused_ops=1,spec_draft=0.6B,graph_max_bs=256,attn_workspace_mb=1024,spec_gamma=6	m10_5
 p_full	model=8B,max_running=32,max_prefill_tokens=8192,fused_ops=1,spec_draft=same,graph_max_bs=32,attn_workspace_mb=512,spec_gamma=6	m10_5
 # m10_6 (also the 0.6B cap-1024 reference-operator item of m10_3)
 p_full	model=0.6B,max_running=1024,max_prefill_tokens=8192,fused_ops=1,spec_draft=-,graph_max_bs=512,attn_workspace_mb=-,spec_gamma=-	m10_6

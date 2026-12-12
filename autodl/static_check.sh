@@ -18,6 +18,8 @@
 #   8. the merge gate's injection patch (autodl/m10_1_inject.patch) applies to the work tree and to HEAD
 #   9. a rehearsal started by a formal chain (which exports CALIB naming the formal calibration, not
 #      yet written at that point) still uses the example calibration
+#  10. m10_5 without its cap-256 pools in the calibration (dry, the example less those two items)
+#      probes them itself, assembles a calibration of its own, and runs its main part with 1024 MiB
 # The linters come through uvx at pinned versions; they are workstation tools, not dependencies.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -75,6 +77,26 @@ rehearsal_calib() {
         bash -c 'source "$1/m10_lib.sh" > /dev/null 2>&1; trap - EXIT; echo "$CALIB"' _ "$dir")
   [ "$got" = "$want" ] || { echo "  a rehearsal under a formal chain uses $got, not the example calibration"; return 1; }
   echo "  a rehearsal under a formal chain uses the example calibration"
+}
+
+piece_calib() {
+  local cal=$TMP/m10_5_pruned.json out=$TMP/m10_5_selfcal.out n bad
+  python3 - "$HERE/m10_calibration.example.json" "$cal" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["p_full"] = [e for e in d["p_full"]
+               if not (e["model"] == "8B" and e["max_running"] == 256 and e.get("spec_draft") == "0.6B")]
+json.dump(d, open(sys.argv[2], "w"))
+PY
+  DRY=1 DATA=$TMP/dry-m10_5-selfcal CALIB=$cal GRACE_S=0 bash autodl/m10_5.sh > "$out" 2>&1 || { tail -20 "$out"; return 1; }
+  n=$(grep -cE '^DRY: .*bench\.kv_probe --model 8B --max-running 256 .*--attn-workspace-mb 1024' "$out")
+  [ "$n" = 2 ] || { echo "  expected 2 probes of the cap-256 pools with 1024 MiB, got $n"; return 1; }
+  grep -qE '^DRY: python3 -m bench\.m10_plan assemble .*--out [^ ]*m10_5_calibration\.json' "$out" \
+    || { echo "  no assembly of m10_5's own calibration"; return 1; }
+  n=$(grep -cE '^DRY: .*bench\.offline .*--max-running 256 ' "$out")
+  bad=$(grep -E '^DRY: .*bench\.offline .*--max-running 256 ' "$out" | grep -cv -- '--attn-workspace-mb 1024')
+  [ "$n" -gt 0 ] && [ "$bad" = 0 ] || { echo "  cap-256 main processes: $n, without the 1024 MiB workspace: $bad"; return 1; }
+  echo "  m10_5 probes its 2 cap-256 pools, assembles its own calibration, runs $n cap-256 processes with 1024 MiB"
 }
 
 # dry STEP CMD...: a dry run that must exit 0, with its output kept in $TMP/STEP.out.
@@ -136,5 +158,6 @@ step "6 dry: pieces" pieces_dry
 step "7 resumption" resumption
 step "8 injection patch" patch_applies
 step "9 rehearsal calibration" rehearsal_calib
+step "10 m10_5 calibrates its own items" piece_calib
 el "outputs in $TMP"
 finish

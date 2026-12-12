@@ -16,6 +16,10 @@
 #   bash autodl/m10_0.sh pybench      the same pure-Python micro-benchmark under each interpreter
 #                                     present (this engine's, and a distribution-built python3.12
 #                                     if installed), into results/h800/m10_0_pybench.json
+#   bash autodl/m10_0.sh calibrate-piece PIECE OUT
+#                                     the p_full items PIECE registered that the calibration stage's
+#                                     parts lack, measured now and assembled with those parts into
+#                                     OUT (a piece whose items failed in the stage, at its own start)
 #
 # Every algorithm here is fixed in advance: the workload parameters follow from the calibration
 # through bench/m10_plan.py and are never adjusted by hand. DRY=1 expands without running.
@@ -188,7 +192,37 @@ do_calibrate() {
   local meta=(--meta "instance=$MINISERVE_INSTANCE" --meta "commit=$(head_commit)" --meta "boot_id=$(boot_id)" --meta "created=$(date -Is)")
   if [ -n "$DRY" ]; then echo "DRY: python3 -m bench.m10_plan assemble --parts $PARTS_DIR --out $RESULTS/m10_0_calibration.json ${meta[*]}"; return; fi
   must "assemble" bash -c "cd '$REPO' && python3 -m bench.m10_plan assemble --parts '$PARTS_DIR' --out '$RESULTS/m10_0_calibration.json' ${meta[*]}"
-  step "every registered item present" bash -c "cd '$REPO' && python3 -m bench.m10_plan check --calib '$RESULTS/m10_0_calibration.json' --registry '$REGISTRY'"
+  # A report, not a step: a missing item must not fail the stage (that would quarantine the file
+  # every other piece plans from, as on the first H800 boot of M10).
+  (cd "$REPO" && python3 -m bench.m10_plan check --calib "$RESULTS/m10_0_calibration.json" --registry "$REGISTRY") \
+    || el "registered items missing (above): the pieces that need them fail at plan, or measure their own (calibrate-piece)"
+}
+
+# calibrate-piece PIECE OUT: the p_full items PIECE registered that the stage's parts lack, measured
+# into a copy of those parts (numbered by their registry line, as the stage numbers them), then all
+# of them assembled into OUT. The stage's parts and calibration file are left as they are.
+do_calibrate_piece() {
+  local piece=$1 out=$2 stage_parts=$PARTS_DIR n=0 kind keys by args
+  [ -f "$REGISTRY" ] || { el "no registry $REGISTRY"; return 1; }
+  PARTS_DIR=$stage_parts.$piece
+  rm -rf "$PARTS_DIR"; mkdir -p "$PARTS_DIR"
+  if compgen -G "$stage_parts/*.json" > /dev/null; then cp -p "$stage_parts"/*.json "$PARTS_DIR"/; fi
+  el "calibrate-piece $piece: $(find "$PARTS_DIR" -name '*.json' | wc -l) part(s) of the stage in $PARTS_DIR"
+  while IFS=$'\t' read -r kind keys by args; do
+    case $kind in ''|'#'*) continue;; esac
+    n=$((n + 1))
+    [ "$by" = "$piece" ] || continue
+    if [ -f "$PARTS_DIR/$kind.$n.json" ]; then el "  $kind $keys: present"; continue; fi
+    case $kind in
+      p_full) step "p_full $keys ($by)" cal_p_full "$keys" "$n";;
+      *) el "  $kind $keys: calibrate-piece measures p_full items only"; FAILED+=("$kind $keys");;
+    esac
+  done < "$REGISTRY"
+  local meta=(--meta "instance=$MINISERVE_INSTANCE" --meta "commit=$(head_commit)" --meta "boot_id=$(boot_id)" --meta "created=$(date -Is)"
+              --meta "piece=$piece" --meta "stage_parts=$stage_parts")
+  if [ -n "$DRY" ]; then echo "DRY: python3 -m bench.m10_plan assemble --parts $PARTS_DIR --out $out ${meta[*]}"; return; fi
+  must "assemble" bash -c "cd '$REPO' && python3 -m bench.m10_plan assemble --parts '$PARTS_DIR' --out '$out' ${meta[*]}"
+  must "$piece plans from it" bash -c "cd '$REPO' && python3 -m bench.m10_plan plan --calib '$out' --formal '$piece' > /dev/null"
 }
 
 # ---------------------------------------------------------------- pybench
@@ -224,6 +258,7 @@ case $CMD in
   rehearse) step "rehearsal of every piece" do_rehearse;;
   calibrate) do_calibrate;;
   pybench) step "interpreters" do_pybench;;
-  *) el "usage: bash autodl/m10_0.sh check|anchors|rehearse|calibrate|pybench"; exit 2;;
+  calibrate-piece) do_calibrate_piece "${2:?piece}" "${3:?output file}";;
+  *) el "usage: bash autodl/m10_0.sh check|anchors|rehearse|calibrate|pybench|calibrate-piece PIECE OUT"; exit 2;;
 esac
 finish

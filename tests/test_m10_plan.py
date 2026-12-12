@@ -460,9 +460,10 @@ def test_m10_4_refuses_a_prefix_too_small():
 
 
 def test_m10_5_pools():
-    spec = dict(draft="0.6B", ws=512, gamma=6)
+    spec = dict(draft="0.6B", ws=1024, gamma=6)
     cal = calibration(p_full=[pf("8B", 256, 8192, False, 256, 200000, **spec), pf("8B", 256, 8192, True, 256, 199000, **spec),
-                              pf("8B", 256, 8192, True, 256, 1, draft="0.6B", ws=512),  # gamma left at the default
+                              pf("8B", 256, 8192, True, 256, 1, draft="0.6B", ws=512, gamma=6),  # 512 MiB: not used
+                              pf("8B", 256, 8192, True, 256, 2, draft="0.6B", ws=1024),  # gamma left at the default
                               pf("8B", 32, 8192, True, 32, 185000, draft="same", ws=512, gamma=6)])
     # 0.99 x min(200000, 199000) = 197010 -> 197008; 0.99 x 185000 = 183150 -> 183136
     assert m10_plan.PIECES["m10_5"](cal) == {"POOL5": 197008, "POOL5_SELF": 183136}

@@ -53,6 +53,9 @@ POOL5="" POOL5_SELF=""
 
 BASE=(--model 8B --attn-workspace-mb 512 --warmup-min-s 30 --warmup-max-s 300)
 MEASURE=("${BASE[@]}" --rounds "$ROUNDS" --results-dir "$RESULTS")
+# The main part runs to 256 requests at gamma 6, whose verify graphs need a 1024 MiB workspace
+# (bench/m10_plan.py WS_8B_SPEC); its pool POOL5 is calibrated with it. The other parts keep 512.
+MAIN=(--model 8B --attn-workspace-mb 1024 --warmup-min-s 30 --warmup-max-s 300 --rounds "$ROUNDS" --results-dir "$RESULTS")
 # Built at gamma 6, the configuration the calibrated pool was probed with (the arms switch gamma
 # afterwards); the measured arms are the same either way.
 TWO_MODEL=(--spec-draft 0.6B --spec-gamma 6 --disable-radix --disable-overlap --ablate spec)
@@ -78,6 +81,16 @@ anchor() {
 
 el "m10_5: parts $PARTS; rounds $ROUNDS; calibration $CALIB${REHEARSAL:+ (rehearsal)}${DRY:+ (dry run)}"
 m9_preflight
+# The calibration stage may lack this piece's items (on the first H800 boot of M10 the two cap-256
+# pools failed: their verify graphs did not fit the workspace then registered). Measure them now,
+# while this piece has the GPU, into a calibration of its own -- the stage's parts plus these,
+# results/h800/m10_5_calibration.json -- and plan from that; the stage's file is left as it is.
+if [ -z "$REHEARSAL" ] && { part main || part self || part draft; } && ! (plan m10_5 > /dev/null 2>&1); then
+  must "this piece's calibration items" bash "$HERE/m10_0.sh" calibrate-piece m10_5 "$RESULTS/m10_5_calibration.json"
+  if [ -n "$DRY" ]; then el "dry run: no calibration of its own is written; planning from the example"; CALIB=$HERE/m10_calibration.example.json
+  else CALIB=$RESULTS/m10_5_calibration.json; fi
+  export CALIB
+fi
 if part main || part self || part draft; then must "pools from the calibration" pools; fi
 must "mt-bench in the cache" ms python -c "from bench import mtbench; print('  questions', len(mtbench.questions()))"
 if [ -z "$REHEARSAL" ]; then
@@ -89,7 +102,7 @@ if part main; then
     wl "$w" "$OUTPUT_LEN"
     for n in $CAPS; do
       cap "$n"
-      A=("${MEASURE[@]}" --kv-pool-tokens "$POOL5" "${WL[@]}" "${CAP[@]}")
+      A=("${MAIN[@]}" --kv-pool-tokens "$POOL5" "${WL[@]}" "${CAP[@]}")
       step "main, $w, cap $n: plain, operators" ms python -m bench.offline "${A[@]}" --ablate fused_ops \
         --out "m10_5_${w}_plain"
       step "main, $w, cap $n: plain without prefix cache and overlap, operators" ms python -m bench.offline "${A[@]}" \

@@ -4,7 +4,7 @@
   "commit": "",
   "boot_id": "",
   "created": "",
-  "note": "Example calibration for dry runs and rehearsals only; formal runs refuse it. p_full and decode_step_ms come from the H800 M9 results named in each entry's 'from' (p_full: results/h800/m9_*.sidecar.json with a kv_profile, tokens = max_blocks x 16; decode_step_ms: overlap-on rows of results/h800/m9_3_overlap_engine.csv, median per configuration, batch = the run's max_running). attn_workspace_mb is 512 on every 8B entry (M9 ran 8B with --attn-workspace-mb 512) and null (the engine's default) on 0.6B; spec_gamma is null throughout (M9 left it at its default). Everything M9 did not measure is a placeholder ('from': 'placeholder', 0.97 x the nearest measured configuration unless its note gives another derivation, named in its note): l2_bytes (50000000), the pools at max_running 512 and 1024, with a 16384-token prefill budget, with fused operators, at gamma 6 and with the target as its own draft, prefill_ms, capacity and engines, and pybench (an object with null fields, so that check sees the item present).",
+  "note": "Example calibration for dry runs and rehearsals only; formal runs refuse it. p_full and decode_step_ms come from the H800 M9 results named in each entry's 'from' (p_full: results/h800/m9_*.sidecar.json with a kv_profile, tokens = max_blocks x 16; decode_step_ms: overlap-on rows of results/h800/m9_3_overlap_engine.csv, median per configuration, batch = the run's max_running). attn_workspace_mb is 512 on every 8B entry (M9 ran 8B with --attn-workspace-mb 512) except the two speculative pools at max_running 256, gamma 6 (1024: M10.5 runs them with a larger workspace, which the placeholder values do not reflect) and null (the engine's default) on 0.6B; spec_gamma is null throughout (M9 left it at its default). Everything M9 did not measure is a placeholder ('from': 'placeholder', 0.97 x the nearest measured configuration unless its note gives another derivation, named in its note): l2_bytes (50000000), the pools at max_running 512 and 1024, with a 16384-token prefill budget, with fused operators, at gamma 6 and with the target as its own draft, prefill_ms, capacity and engines, and pybench (an object with null fields, so that check sees the item present).",
   "l2_bytes": 50000000,
   "p_full": [
     {
@@ -586,7 +586,7 @@
       "fused_ops": false,
       "spec_draft": "0.6B",
       "graph_max_bs": 256,
-      "attn_workspace_mb": 512,
+      "attn_workspace_mb": 1024,
       "spec_gamma": 6,
       "max_blocks": 12554,
       "tokens": 200864,
@@ -603,7 +603,7 @@
       "fused_ops": true,
       "spec_draft": "0.6B",
       "graph_max_bs": 256,
-      "attn_workspace_mb": 512,
+      "attn_workspace_mb": 1024,
       "spec_gamma": 6,
       "max_blocks": 12476,
       "tokens": 199616,
