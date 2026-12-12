@@ -93,6 +93,12 @@ PY
   [ "$n" = 2 ] || { echo "  expected 2 probes of the cap-256 pools with 1024 MiB, got $n"; return 1; }
   grep -qE '^DRY: python3 -m bench\.m10_plan assemble .*--out [^ ]*m10_5_calibration\.json' "$out" \
     || { echo "  no assembly of m10_5's own calibration"; return 1; }
+  # A dry run only prints the assembly: check its metadata keys against those m10_plan accepts.
+  local keys known
+  keys=$(grep -E '^DRY: python3 -m bench\.m10_plan assemble .*m10_5_calibration' "$out" | grep -oE -- '--meta [a-z_]+=' | sed 's/--meta //; s/=//' | sort -u)
+  known=$(python3 -c 'import sys; sys.path.insert(0, "."); from bench import m10_plan; print("\n".join(sorted(m10_plan.META)))' 2>/dev/null) \
+    || { echo "  bench/m10_plan.py has no META"; return 1; }
+  [ -z "$(comm -23 <(echo "$keys") <(echo "$known"))" ] || { echo "  assemble metadata keys not accepted: $(comm -23 <(echo "$keys") <(echo "$known") | tr '\n' ' ')"; return 1; }
   n=$(grep -cE '^DRY: .*bench\.offline .*--max-running 256 ' "$out")
   bad=$(grep -E '^DRY: .*bench\.offline .*--max-running 256 ' "$out" | grep -cv -- '--attn-workspace-mb 1024')
   [ "$n" -gt 0 ] && [ "$bad" = 0 ] || { echo "  cap-256 main processes: $n, without the 1024 MiB workspace: $bad"; return 1; }

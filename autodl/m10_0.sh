@@ -218,8 +218,8 @@ do_calibrate_piece() {
       *) el "  $kind $keys: calibrate-piece measures p_full items only"; FAILED+=("$kind $keys");;
     esac
   done < "$REGISTRY"
-  local meta=(--meta "instance=$MINISERVE_INSTANCE" --meta "commit=$(head_commit)" --meta "boot_id=$(boot_id)" --meta "created=$(date -Is)"
-              --meta "piece=$piece" --meta "stage_parts=$stage_parts")
+  # The same metadata keys as the stage's file (bench/m10_plan.py accepts no others).
+  local meta=(--meta "instance=$MINISERVE_INSTANCE" --meta "commit=$(head_commit)" --meta "boot_id=$(boot_id)" --meta "created=$(date -Is)")
   if [ -n "$DRY" ]; then echo "DRY: python3 -m bench.m10_plan assemble --parts $PARTS_DIR --out $out ${meta[*]}"; return; fi
   must "assemble" bash -c "cd '$REPO' && python3 -m bench.m10_plan assemble --parts '$PARTS_DIR' --out '$out' ${meta[*]}"
   must "$piece plans from it" bash -c "cd '$REPO' && python3 -m bench.m10_plan plan --calib '$out' --formal '$piece' > /dev/null"
