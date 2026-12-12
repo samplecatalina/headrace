@@ -130,11 +130,10 @@ sg_run() {  # sg_run WORKLOAD_FILE ARM CAP OUT [more args]
     --kv-pool-tokens "$POOL" --rounds "$ROUNDS" --warmup-min-s 30 --out "$out" --results-dir "$RESULTS" "$@"
 }
 # sg_free: sglang runs its scheduler and detokenizer in child processes; none may outlive a run, and
-# the memory must be back before the next one.
+# the memory must be back before the next one (stop_server: SIGTERM, then SIGKILL).
 sg_free() {
   [ -n "$DRY" ] && return 0
-  pkill -f 'sglang::|bench\.sglang_spec' 2>/dev/null
-  gpu_idle
+  SERVER_PATTERNS='sglang::|bench\.sglang_spec' stop_server
 }
 sg_try() { sg_run "$@" || { sg_free; el "  retrying once"; sg_run "$@"; }; }
 # sg_cell DESC CMD...: one sglang cell as a step; a cell that still fails after its retry is listed

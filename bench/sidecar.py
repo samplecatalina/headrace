@@ -352,6 +352,16 @@ def normalize_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def open_files_limit() -> int:
+    """This process's soft limit on open files (-1: unlimited). A load generator needs one
+    descriptor per connection and so does the server; a limit below the offered concurrency
+    turns into failed requests, so the limit a run had is part of its record."""
+    import resource
+
+    soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+    return -1 if soft == resource.RLIM_INFINITY else soft
+
+
 def build_environment() -> dict:
     """What the code was built and resolved with: the lock file's hash, the host compiler and
     nvcc versions, the image (``MINISERVE_IMAGE_ID``, set by whoever starts the container or
@@ -360,7 +370,7 @@ def build_environment() -> dict:
     the hash of the running interpreter's package list. ``MINISERVE_ENV_REF`` names the reference
     package list this environment was checked against, when a job script did that check.
     ``MINISERVE_GATE`` is the merge-gate verdict of the session, set by the job chain so that every
-    later run records it (empty when no gate ran)."""
+    later run records it (empty when no gate ran). ``open_files_limit`` is this process's."""
     lock = Path(__file__).resolve().parents[1] / "uv.lock"
     return dict(
         uv_lock_sha256=hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else "",
@@ -371,6 +381,7 @@ def build_environment() -> dict:
         python_env_sha256=hashlib.sha256("\n".join(python_packages()).encode()).hexdigest(),
         python_env_ref=os.environ.get("MINISERVE_ENV_REF", ""),
         gate=os.environ.get("MINISERVE_GATE", ""),
+        open_files_limit=open_files_limit(),
     )
 
 

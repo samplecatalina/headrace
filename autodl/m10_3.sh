@@ -22,8 +22,9 @@
 # Before anything is measured, in this boot: the correctness anchors -- the batched engine on the
 # reference operators (tests/test_engine.py) and the speculative case of the fused path on the 8B
 # target (tests/test_fused.py); either failing stops the script with a non-zero exit.
-# REHEARSAL=1: no anchors, one round per pair, concurrency 32 for 1 minute (5 s discarded, at most
-# 64 requests), timelines at cap 32 with 64 prompts and 32 tokens out. DRY=1 expands without
+# REHEARSAL=1: no anchors, one round per pair, concurrency 32 and 1,024 (the measurement's highest
+# level) for 1 minute each (5 s discarded, at most 2,048 requests), failing on any failed request;
+# timelines at cap 32 with 64 prompts and 32 tokens out. DRY=1 expands without
 # running (autodl/m10_lib.sh). Every file written to RESULTS and PROF is named m10_3_*.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -33,7 +34,7 @@ PARTS=${*:-http timelines}
 part() { [[ " $PARTS " == *" $1 "* ]]; }
 MODELS="0.6B 8B" PAIRS="graph overlap chunked"
 if [ -n "$REHEARSAL" ]; then
-  ROUNDS=1 CONCURRENCY=(32) MAX_TIME=1 MAX_REQUESTS=64 WARMUP_S=5
+  ROUNDS=1 CONCURRENCY=(32 1024) MAX_TIME=1 MAX_REQUESTS=2048 WARMUP_S=5
   TL_CAP=32 TL_GROUPS=64 TL_OUT=32
 else
   CONCURRENCY=(256 512 1024) MAX_TIME=2 MAX_REQUESTS=16384 WARMUP_S=30

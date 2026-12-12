@@ -321,6 +321,8 @@ def main() -> int:
     ap.add_argument("--preflight-json", default=None,
                     help="conditions recorded by `python -m bench.sidecar` before the server was started; "
                          "without it the check runs here, which only works against a server that is not up yet")
+    ap.add_argument("--fail-on-errors", action="store_true",
+                    help="exit 3, after writing the results, if any request failed at any level")
     ap.add_argument("--allow-dirty", action="store_true",
                     help="development only: accept a server running from an uncommitted tree")
     ap.add_argument("--image", default=os.environ.get("MINISERVE_BENCH_IMAGE", ""),
@@ -415,6 +417,7 @@ def main() -> int:
             run_id=run_id,
             config=vars(args),
             environment=dict(client=fairness["client"], cpu=fairness["cpu"], **runtime,
+                             client_open_files_limit=sidecar.open_files_limit(),
                              instance=os.environ.get("MINISERVE_INSTANCE", ""),
                              server_env=json.loads(os.environ.get("MINISERVE_SERVER_ENV") or "{}")),
             preflight=pre,
@@ -437,6 +440,11 @@ def main() -> int:
     if rows and rows[0]["running_batch_mean"] != "":
         print("\n`batch` is the decode rows the engine actually formed, averaged over steps: on a pool"
               "\nsmaller than the offered concurrency it is the number the concurrency turns into.")
+    failed = [f"{r['num_errors']} of {r['num_requests']} at concurrency {r['concurrency']}" for r in rows if r["num_errors"]]
+    if failed:
+        print(f"\nfailed requests: {'; '.join(failed)}")
+        if args.fail_on_errors:
+            return 3
     return 0
 
 

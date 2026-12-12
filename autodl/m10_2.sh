@@ -33,9 +33,12 @@
 # ends the run, non-zero, before any server starts. Every result and profile this writes starts
 # with m10_2_, which is how the chain finds a failed run's partial files.
 #
-# REHEARSAL=1: no anchor, one round, concurrency 1 / 32, 1 minute and 64 requests per level with
-# a 10 s warm-up (bench.serving refuses a warm-up of half the run or more), both diagnostics at
-# concurrency 32, the timeline at batch 32 with 32 output tokens. DRY=1: the commands, expanded
+# REHEARSAL=1: no anchor, one round, concurrency 1 / 32 / 1,024, 1 minute and at most 2,048
+# requests per level with a 10 s warm-up (bench.serving refuses a warm-up of half the run or
+# more), the stub at concurrency 32 / 1,024, sglang's metrics at 32, the timeline at batch 32 with
+# 32 output tokens. The highest level of the measurement is rehearsed because it is the one that
+# needs the most from the host (a descriptor per connection on both sides, and a server that
+# stops with requests still in flight); a rehearsal fails on any failed request. DRY=1: the commands, expanded
 # with the computed parameters, without running them (autodl/m10_lib.sh).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -48,8 +51,8 @@ for p in $PARTS; do case $p in serving|diag|timelines) ;; *) echo "unknown part 
 SERVERS="miniserve miniserve-fused sglang sglang-default"
 COMMON=(--max-running 1024 --cuda-graph-max-bs 512 --chunked-prefill-size 4096 --max-prefill-tokens 16384 --schedule-policy fcfs)
 if [ -n "$REHEARSAL" ]; then
-  ROUNDS=1 CONCURRENCY="1 32" MAX_TIME=1 MAX_REQUESTS=64 WARMUP_S=10
-  D1_CONCURRENCY=32 D2_CONCURRENCY=32 TL_BATCH=32 TL_OUTPUT=32
+  ROUNDS=1 CONCURRENCY="1 32 1024" MAX_TIME=1 MAX_REQUESTS=2048 WARMUP_S=10
+  D1_CONCURRENCY="32 1024" D2_CONCURRENCY=32 TL_BATCH=32 TL_OUTPUT=32
 else
   CONCURRENCY="1 32 256 512 1024" MAX_TIME=2 MAX_REQUESTS=16384 WARMUP_S=30
   D1_CONCURRENCY=$CONCURRENCY D2_CONCURRENCY=256 TL_BATCH=512 TL_OUTPUT=256

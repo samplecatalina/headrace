@@ -28,6 +28,18 @@ LOGS=${LOGS:-$DATA/logs}
 STORE=${STORE:-/root/autodl-fs/m9_results} GRACE_S=${GRACE_S:-360} SELFSTOP=${SELFSTOP:-}
 export MINISERVE_INSTANCE=${MINISERVE_INSTANCE:-$(cat "$DATA/INSTANCE_ID" 2>/dev/null || hostname)}
 export NSYS_NVTX_PROFILER_REGISTER_ONLY=0
+# Open files. A connection is a descriptor in the load generator and another in the server, and
+# both inherit this shell's limit. The instances start a shell with a soft limit of 1,024; at
+# concurrency 1,024 the client then fails most requests with "Too many open files" and the server
+# cannot accept. Raised here, before anything starts (the hard limit on the instances is
+# 1,048,576); m9_preflight refuses to measure below NOFILE.
+NOFILE=${NOFILE:-65536}
+ulimit -n "$NOFILE" 2>/dev/null || true
+nofile_ok() {
+  local n; n=$(ulimit -n)
+  [ "$n" = unlimited ] || [ "$n" -ge "$NOFILE" ] || { echo "  open-file limit $n, need $NOFILE (hard limit $(ulimit -Hn))"; return 1; }
+  echo "  open-file limit $n"
+}
 cd "$REPO"
 mkdir -p "$LOGS" "$RESULTS" "$PROF"   # relative to the repository, or absolute (a rehearsal outside results/)
 
@@ -101,18 +113,55 @@ model_repo() { ms python -c "from miniserve.model.weights import spec_for; print
 # answers says which engine it is" (on a shared host someone else's server once answered for ours).
 free_port() { local p=$1; while (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; do p=$((p + 1)); done; echo "$p"; }
 SERVER_PID=""
+# gpu_idle: the GPU's memory is back (under 2,000 MiB in use) within GPU_IDLE_S; fails if it is not.
+GPU_IDLE_S=${GPU_IDLE_S:-90}
 gpu_idle() {
   local used i
-  for i in $(seq 1 90); do
+  for i in $(seq 1 "$GPU_IDLE_S"); do
     used=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | awk 'NR == 1')
     [ "${used:-99999}" -lt 2000 ] && return 0
     sleep 1
   done
-  el "    WARNING: ${used} MiB still in use after 90s"
+  el "    WARNING: ${used} MiB still in use after ${GPU_IDLE_S}s"
+  return 1
 }
+# The servers this library starts, and sglang's scheduler and detokenizer processes, by command
+# line (an extended regular expression for pgrep -f).
+SERVER_PATTERNS=${SERVER_PATTERNS:-'sglang\.launch_server|sglang::|miniserve\.server --host|bench\.ttft_stub --host'}
+STOP_WAIT_S=${STOP_WAIT_S:-30}
+descendants() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; descendants "$c"; done; }
+# server_pids: every server process and everything below it (a server's wrapper shell, an engine's
+# worker processes), never this shell.
+server_pids() {
+  local p
+  for p in $SERVER_PID $(pgrep -f -- "$SERVER_PATTERNS" 2>/dev/null); do
+    [ "$p" != "$$" ] && [ "$p" != "$BASHPID" ] && kill -0 "$p" 2>/dev/null || continue
+    echo "$p"; descendants "$p"
+  done | sort -un
+}
+# running PID...: one of them is still a live process (a zombie is not).
+running() { local p s; for p in "$@"; do s=$(ps -o stat= -p "$p" 2>/dev/null); [ -n "$s" ] && [ "${s:0:1}" != Z ] && return 0; done; return 1; }
+# stop_server: SIGTERM to every server process, STOP_WAIT_S for them to leave, then SIGKILL to what
+# is left, and the GPU's memory back; fails if it is not. The list is taken once, before the first
+# signal, so that a child outliving its parent is still on it. SIGKILL is not optional: sglang
+# answers SIGTERM by waiting for its requests in flight to drain, and after a load whose clients
+# are gone that wait never ends -- such a server once held 70 GB through every later measurement.
 stop_server() {
-  [ -n "$SERVER_PID" ] && { kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; SERVER_PID=""; }
-  pkill -f "sglang.launch_server" 2>/dev/null; pkill -f "miniserve.server --host" 2>/dev/null
+  local pids i
+  pids=$(server_pids | tr '\n' ' ')
+  if [ -n "${pids// /}" ]; then
+    # shellcheck disable=SC2086
+    kill $pids 2>/dev/null
+    # shellcheck disable=SC2086
+    for i in $(seq 1 "$STOP_WAIT_S"); do running $pids || break; sleep 1; done
+    # shellcheck disable=SC2086
+    if running $pids; then
+      el "    a server is still running ${STOP_WAIT_S}s after SIGTERM: SIGKILL"
+      kill -9 $pids 2>/dev/null; sleep 2
+    fi
+  fi
+  [ -n "$SERVER_PID" ] && wait "$SERVER_PID" 2>/dev/null
+  SERVER_PID=""
   gpu_idle
 }
 trap stop_server EXIT
@@ -130,14 +179,14 @@ wait_up() {  # wait_up PORT LOG ROUTE PATTERN
 # exactly as given (no defaults here, so a script states every setting it measures). Sets PORT.
 start_miniserve() {
   local log=$1; shift
-  stop_server
+  stop_server || { el "    the GPU is not idle: no server started"; return 1; }
   PORT=$(free_port 18000)
   ms python -m miniserve.server --host 127.0.0.1 --port "$PORT" "$@" > "$log" 2>&1 &
   SERVER_PID=$!; wait_up "$PORT" "$log" /server_info '"server": *"miniserve"'
 }
 start_sglang() {
   local log=$1; shift
-  stop_server
+  stop_server || { el "    the GPU is not idle: no server started"; return 1; }
   PORT=$(free_port 19000)
   in_env sglang-v0.5.10 python -m sglang.launch_server --host 127.0.0.1 --port "$PORT" "$@" > "$log" 2>&1 &
   SERVER_PID=$!; wait_up "$PORT" "$log" /get_server_info '"model_path"'
@@ -152,12 +201,14 @@ server_env() {
   backend=$(grep -oE "attention_backend='?[a-z0-9_]+'?" "$2" | head -1)
   printf '{"engine": "%s", "env_ref": "%s", "startup": "%s", "log": "%s"}' "$1" "$ref" "${backend:-}" "$(basename "$2")"
 }
-# serving_run LABEL KIND LOG OUT PREFLIGHT ARGS...: genai-bench against the server on PORT.
+# serving_run LABEL KIND LOG OUT PREFLIGHT ARGS...: genai-bench against the server on PORT. A
+# rehearsal fails on any failed request (it exists to show the script works); a measurement
+# records them in its rows and leaves the judgement to whoever reads the results.
 serving_run() {
   local label=$1 kind=$2 slog=$3 out=$4 pre=$5; shift 5
   MINISERVE_SERVER_ENV=$(server_env "$label" "$slog") load python -m bench.serving --url "http://127.0.0.1:$PORT" \
       --server-kind "$kind" --label "$label" --results-dir "$RESULTS" --out "$out" --preflight-json "$pre" \
-      $([ "$kind" = sglang ] && echo "--server-engine SGLang") "$@"
+      $([ "$kind" = sglang ] && echo "--server-engine SGLang") $([ -n "${REHEARSAL:-}" ] && echo "--fail-on-errors") "$@"
 }
 # rotation N ARM...: the arms of round N, forwards in odd rounds and backwards in even ones.
 rotation() { local r=$1; shift; if [ $((r % 2)) = 1 ]; then echo "$@"; else echo "$@" | tr ' ' '\n' | tac | tr '\n' ' '; fi; }
@@ -184,6 +235,7 @@ selfstop() {
 # The checks every job starts with; any failure stops the job before it measures anything.
 m9_preflight() {
   must "preflight" bash autodl/preflight.sh --gpu "$GPU"
+  must "open-file limit" nofile_ok
   must "this engine's environment" ms_check
   local e; for e in "$@"; do must "environment $e" env_check "$e"; done
   el "instance $MINISERVE_INSTANCE, commit $(git rev-parse --short HEAD), image ${MINISERVE_IMAGE_ID:-unset}, rounds $ROUNDS"

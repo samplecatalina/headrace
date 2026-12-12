@@ -20,6 +20,9 @@
 #      yet written at that point) still uses the example calibration
 #  10. m10_5 without its cap-256 pools in the calibration (dry, the example less those two items)
 #      probes them itself, assembles a calibration of its own, and runs its main part with 1024 MiB
+#  11. stopping a server: a stand-in that ignores SIGTERM, with a child, is gone after stop_server
+#      (through SIGKILL); with memory still in use, stop_server fails, no server is started, and a
+#      chain ends before its next stage instead of running it
 # The linters come through uvx at pinned versions; they are workstation tools, not dependencies.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -153,6 +156,42 @@ resumption() {
   return $bad
 }
 
+# The library is sourced for real (not dry) with its exit trap cleared, as in step 9; nvidia-smi is
+# a function that reports whatever $in_use says. The stand-in's name reaches the inner shell through
+# the environment, so that no command line but the stand-in's own carries it.
+forced_stop() {
+  local out=$TMP/forced_stop.out
+  DRY="" REHEARSAL="" DATA=$TMP/forced-stop DECOY="m10-static-standin-$$" bash -c '
+    source "$1/m10_lib.sh" > /dev/null 2>&1; trap - EXIT
+    SERVER_PATTERNS=$DECOY STOP_WAIT_S=2 GPU_IDLE_S=2
+    in_use=0; nvidia-smi() { echo "$in_use"; }
+    bash -c "trap \"\" TERM; sleep 300 & wait" "$DECOY" &
+    sleep 1
+    pids=$(server_pids | tr "\n" " ")
+    [ "$(echo $pids | wc -w)" = 2 ] || { echo "  expected the stand-in and its child, found: $pids"; exit 1; }
+    stop_server > "$2" 2>&1 || { echo "  stop_server failed on an idle GPU"; cat "$2"; exit 1; }
+    running $pids && { echo "  the stand-in survived stop_server: $pids"; exit 1; }
+    grep -q SIGKILL "$2" || { echo "  stop_server did not report the SIGKILL"; exit 1; }
+    in_use=70628
+    stop_server >> "$2" 2>&1 && { echo "  stop_server succeeded with memory in use"; exit 1; }
+    start_miniserve "$2.server" --model none >> "$2" 2>&1 && { echo "  a server was started with memory in use"; exit 1; }
+    grep -q "no server started" "$2" || { echo "  no refusal to start a server"; exit 1; }
+    echo "  SIGKILL after an ignored SIGTERM (stand-in and child gone); memory in use: stop fails, no server started"
+  ' _ "${LIB_DIR:-$HERE}" "$out" || return 1
+  # The chain: its guard ends it before the first stage when the GPU is not idle. Sourced, not run,
+  # with the stages cut off, so only the guard and the end of the chain execute.
+  local chain=$TMP/guard_chain.sh gout=$TMP/guard.out
+  sed -n '1,/^guard() {/p' autodl/m10_chain.sh | sed '$d' > "$chain"
+  sed -n '/^guard() {/,/^}/p' autodl/m10_chain.sh >> "$chain"
+  echo 'stop_server() { return 1; }; nvidia-smi() { echo "4242, standin, 70628 MiB"; }; guard m10_2; echo "stage m10_2: start"' >> "$chain"
+  cp "$chain" autodl/.static_guard_chain.sh
+  DRY=1 DATA=$TMP/guard GRACE_S=0 bash autodl/.static_guard_chain.sh > "$gout" 2>&1; local rc=$?
+  rm -f autodl/.static_guard_chain.sh
+  grep -q "GPU not idle before stage m10_2" "$gout" && grep -q "chain: the GPU is not idle before m10_2" "$gout" \
+    && ! grep -q "stage m10_2: start" "$gout" && [ $rc != 0 ] || { echo "  the guard did not end the chain (exit $rc)"; tail -5 "$gout"; return 1; }
+  echo "  a chain whose GPU is not idle ends before the stage (exit $rc)"
+}
+
 step "1 bash -n" syntax
 step "2 shellcheck" lint_sh
 step "3 ruff" lint_py
@@ -165,5 +204,6 @@ step "7 resumption" resumption
 step "8 injection patch" patch_applies
 step "9 rehearsal calibration" rehearsal_calib
 step "10 m10_5 calibrates its own items" piece_calib
+step "11 stopping a server" forced_stop
 el "outputs in $TMP"
 finish
