@@ -16,6 +16,8 @@
 #   7. resumption: a dry chain over stand-in pieces in which one piece fails, run twice; the second
 #      run must redo only that piece, and the first run's partial file must be in quarantine
 #   8. the merge gate's injection patch (autodl/m10_1_inject.patch) applies to the work tree and to HEAD
+#   9. a rehearsal started by a formal chain (which exports CALIB naming the formal calibration, not
+#      yet written at that point) still uses the example calibration
 # The linters come through uvx at pinned versions; they are workstation tools, not dependencies.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -61,6 +63,18 @@ patch_applies() {
   GIT_INDEX_FILE=$TMP/index git read-tree HEAD && GIT_INDEX_FILE=$TMP/index git apply --check --cached "$p" \
     || { echo "  $p does not apply to HEAD"; return 1; }
   echo "  $p applies to the work tree and to HEAD"
+}
+
+# A real rehearsal (not dry) only sources the library here, so nothing starts (its exit trap, which
+# stops servers and waits for the GPU, is cleared); the parent exports
+# CALIB the way a formal chain does. LIB_DIR (default autodl/) lets the check run against another tree.
+rehearsal_calib() {
+  local dir=${LIB_DIR:-$HERE} want got
+  want=$dir/m10_calibration.example.json
+  got=$(CALIB=$TMP/formal/results/h800/m10_0_calibration.json REHEARSAL=1 DRY="" DATA=$TMP/rehearsal-calib \
+        bash -c 'source "$1/m10_lib.sh" > /dev/null 2>&1; trap - EXIT; echo "$CALIB"' _ "$dir")
+  [ "$got" = "$want" ] || { echo "  a rehearsal under a formal chain uses $got, not the example calibration"; return 1; }
+  echo "  a rehearsal under a formal chain uses the example calibration"
 }
 
 # dry STEP CMD...: a dry run that must exit 0, with its output kept in $TMP/STEP.out.
@@ -121,5 +135,6 @@ for s in check anchors rehearse calibrate pybench; do step "6 dry: m10_0.sh $s" 
 step "6 dry: pieces" pieces_dry
 step "7 resumption" resumption
 step "8 injection patch" patch_applies
+step "9 rehearsal calibration" rehearsal_calib
 el "outputs in $TMP"
 finish

@@ -12,7 +12,8 @@
 #   REHEARSAL=1  each script's reduced parameters; outputs under $DATA/rehearsal/m10; the example
 #                calibration. A rehearsal shows that a script runs, not what it will measure.
 #   CALIB        calibration file; default results/h800/m10_0_calibration.json, or the example one
-#                (autodl/m10_calibration.example.json) in a dry run or a rehearsal.
+#                (autodl/m10_calibration.example.json) in a dry run. A rehearsal always uses the
+#                example one, whatever CALIB it inherits (REHEARSAL_CALIB overrides).
 #
 # Stages (autodl/m10_chain.sh): $STATE/<stage>.DONE holds key=value lines (stage, instance, boot,
 # commit, calibration hash, start, end) and then "file <sha256> <path>" lines for the files the
@@ -37,7 +38,12 @@ STORE=${STORE:-/root/autodl-fs/m10_results}   # before m9_lib.sh, which defaults
 source "$HERE/m9_lib.sh"
 STATE=${STATE:-$DATA/m10_state} QUARANTINE=${QUARANTINE:-$DATA/m10_quarantine}
 mkdir -p "$STATE" "$QUARANTINE"
-if [ -n "$DRY" ] || [ -n "$REHEARSAL" ]; then
+if [ -n "$REHEARSAL" ] && [ -z "$DRY" ]; then
+  # A rehearsal always runs on the example calibration: it comes before the calibration stage, and
+  # the chain that starts it has exported CALIB naming the formal file, which does not exist yet.
+  # REHEARSAL_CALIB overrides (to rehearse against another calibration on purpose).
+  CALIB=${REHEARSAL_CALIB:-$HERE/m10_calibration.example.json}; CALIB_FORMAL=""
+elif [ -n "$DRY" ]; then
   CALIB=${CALIB:-$HERE/m10_calibration.example.json}; CALIB_FORMAL=""
 else
   CALIB=${CALIB:-$RESULTS/m10_0_calibration.json}; CALIB_FORMAL="--formal"
