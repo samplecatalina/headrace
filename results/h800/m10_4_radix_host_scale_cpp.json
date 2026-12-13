@@ -1,0 +1,47 @@
+{
+ "num_blocks": 20964,
+ "tree": "cpp",
+ "shapes": {
+  "unique": {
+   "nodes": 308,
+   "leaves": 308,
+   "cached_blocks": 20944,
+   "build_s": 0.21,
+   "prefix_len_us": 4.49,
+   "match_us": 6.45,
+   "match_lock_unlock_us": 6.93,
+   "evict_1_us": 1.83,
+   "insert_us": 5.84
+  },
+  "chat": {
+   "nodes": 4793,
+   "leaves": 1498,
+   "cached_blocks": 20964,
+   "build_s": 0.3,
+   "prefix_len_us": 3.4,
+   "match_us": 4.94,
+   "match_lock_unlock_us": 5.38,
+   "evict_1_us": 1.01,
+   "insert_us": 6.21
+  },
+  "fine": {
+   "nodes": 19172,
+   "leaves": 18916,
+   "cached_blocks": 20964,
+   "build_s": 0.39,
+   "prefix_len_us": 1.03,
+   "match_us": 2.03,
+   "match_lock_unlock_us": 2.6,
+   "evict_1_us": 1.15,
+   "insert_us": 2.31
+  }
+ },
+ "git_commit": "a9cd3f1c6d1abe128aa9468f7aac58a6dc8a8951",
+ "argv": [
+  "scale",
+  "--block-backend",
+  "cpp",
+  "--out",
+  "results/h800/m10_4_radix_host_scale_cpp.json"
+ ]
+}

@@ -1,0 +1,47 @@
+{
+ "num_blocks": 20964,
+ "tree": "python",
+ "shapes": {
+  "unique": {
+   "nodes": 308,
+   "leaves": 308,
+   "cached_blocks": 20944,
+   "build_s": 0.23,
+   "prefix_len_us": 56.53,
+   "match_us": 59.7,
+   "match_lock_unlock_us": 60.39,
+   "evict_1_us": 191.68,
+   "insert_us": 60.77
+  },
+  "chat": {
+   "nodes": 4793,
+   "leaves": 1498,
+   "cached_blocks": 20964,
+   "build_s": 0.63,
+   "prefix_len_us": 33.03,
+   "match_us": 35.58,
+   "match_lock_unlock_us": 36.96,
+   "evict_1_us": 1918.07,
+   "insert_us": 52.05
+  },
+  "fine": {
+   "nodes": 19172,
+   "leaves": 18916,
+   "cached_blocks": 20964,
+   "build_s": 0.67,
+   "prefix_len_us": 6.89,
+   "match_us": 8.31,
+   "match_lock_unlock_us": 9.37,
+   "evict_1_us": 11541.82,
+   "insert_us": 14.33
+  }
+ },
+ "git_commit": "a9cd3f1c6d1abe128aa9468f7aac58a6dc8a8951",
+ "argv": [
+  "scale",
+  "--block-backend",
+  "python",
+  "--out",
+  "results/h800/m10_4_radix_host_scale_python.json"
+ ]
+}

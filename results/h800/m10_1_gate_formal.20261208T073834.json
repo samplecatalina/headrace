@@ -1,0 +1,273 @@
+{
+  "caliber": "h800",
+  "device": "NVIDIA H800 PCIe",
+  "instance": "D",
+  "reference_commit": "e7efe4ddc21169cec434bfb2ad410ecb72c1f3b7",
+  "current_commit": "0fb11d2103e032e696e9b120d4f48b6a2176f13f",
+  "current_from": "working tree",
+  "inject": "",
+  "shrink": null,
+  "tolerance": 0.05,
+  "unsteady": 0.025,
+  "order": [
+    "reference",
+    "current",
+    "current",
+    "reference"
+  ],
+  "started": "2026-12-08T07:38:34+08:00",
+  "elapsed_s": 1235.9,
+  "host_before": "(not recorded)",
+  "host_after": "(not recorded)",
+  "arms": {
+    "h800_06b_unique": {
+      "args": [
+        "--model",
+        "0.6B",
+        "--workload",
+        "unique",
+        "--groups",
+        "64",
+        "--per-group",
+        "16",
+        "--prefix-len",
+        "96",
+        "--suffix-len",
+        "32",
+        "--output-len",
+        "256",
+        "--max-running",
+        "256",
+        "--cuda-graph-max-bs",
+        "256",
+        "--kv-pool-tokens",
+        "335000",
+        "--rounds",
+        "3",
+        "--warmup-min-s",
+        "30"
+      ],
+      "reference": {
+        "median_tok_s": 22885.4,
+        "processes": [
+          {
+            "tok_s": 23060.0,
+            "runs": [
+              22932.6,
+              23060.0,
+              23087.5
+            ],
+            "spread": 0.0067,
+            "commit": "e7efe4ddc211"
+          },
+          {
+            "tok_s": 22765.3,
+            "runs": [
+              22728.4,
+              22765.3,
+              22838.2
+            ],
+            "spread": 0.0048,
+            "commit": "e7efe4ddc211"
+          }
+        ]
+      },
+      "current": {
+        "median_tok_s": 22791.95,
+        "processes": [
+          {
+            "tok_s": 22795.0,
+            "runs": [
+              22779.5,
+              22795.0,
+              22854.3
+            ],
+            "spread": 0.0033,
+            "commit": "0fb11d2103e0"
+          },
+          {
+            "tok_s": 22788.9,
+            "runs": [
+              22760.8,
+              22788.9,
+              22805.7
+            ],
+            "spread": 0.002,
+            "commit": "0fb11d2103e0"
+          }
+        ]
+      },
+      "ratio": 0.9959,
+      "reference_moved": 0.0129,
+      "verdict": "pass"
+    },
+    "h800_06b_shared": {
+      "args": [
+        "--model",
+        "0.6B",
+        "--workload",
+        "shared",
+        "--groups",
+        "64",
+        "--per-group",
+        "16",
+        "--prefix-len",
+        "512",
+        "--suffix-len",
+        "32",
+        "--output-len",
+        "256",
+        "--max-running",
+        "256",
+        "--cuda-graph-max-bs",
+        "256",
+        "--kv-pool-tokens",
+        "335000",
+        "--rounds",
+        "3",
+        "--warmup-min-s",
+        "30"
+      ],
+      "reference": {
+        "median_tok_s": 18268.7,
+        "processes": [
+          {
+            "tok_s": 18257.0,
+            "runs": [
+              18103.4,
+              18257.0,
+              18280.4
+            ],
+            "spread": 0.0097,
+            "commit": "e7efe4ddc211"
+          },
+          {
+            "tok_s": 18290.3,
+            "runs": [
+              18116.9,
+              18290.3,
+              18300.4
+            ],
+            "spread": 0.01,
+            "commit": "e7efe4ddc211"
+          }
+        ]
+      },
+      "current": {
+        "median_tok_s": 18231.65,
+        "processes": [
+          {
+            "tok_s": 18238.6,
+            "runs": [
+              18096.8,
+              18238.6,
+              18285.1
+            ],
+            "spread": 0.0103,
+            "commit": "0fb11d2103e0"
+          },
+          {
+            "tok_s": 18224.7,
+            "runs": [
+              18105.7,
+              18224.7,
+              18290.7
+            ],
+            "spread": 0.0102,
+            "commit": "0fb11d2103e0"
+          }
+        ]
+      },
+      "ratio": 0.998,
+      "reference_moved": 0.0018,
+      "verdict": "pass"
+    },
+    "h800_8b_fused": {
+      "args": [
+        "--model",
+        "8B",
+        "--fused-ops",
+        "--attn-workspace-mb",
+        "512",
+        "--workload",
+        "unique",
+        "--groups",
+        "32",
+        "--per-group",
+        "16",
+        "--prefix-len",
+        "96",
+        "--suffix-len",
+        "32",
+        "--output-len",
+        "256",
+        "--max-running",
+        "128",
+        "--cuda-graph-max-bs",
+        "128",
+        "--kv-pool-tokens",
+        "200000",
+        "--rounds",
+        "3",
+        "--warmup-min-s",
+        "30"
+      ],
+      "reference": {
+        "median_tok_s": 7275.299999999999,
+        "processes": [
+          {
+            "tok_s": 7273.7,
+            "runs": [
+              7244.1,
+              7273.7,
+              7282.1
+            ],
+            "spread": 0.0052,
+            "commit": "e7efe4ddc211"
+          },
+          {
+            "tok_s": 7276.9,
+            "runs": [
+              7264.2,
+              7276.9,
+              7276.9
+            ],
+            "spread": 0.0017,
+            "commit": "e7efe4ddc211"
+          }
+        ]
+      },
+      "current": {
+        "median_tok_s": 7262.9,
+        "processes": [
+          {
+            "tok_s": 7258.0,
+            "runs": [
+              7237.4,
+              7258.0,
+              7304.0
+            ],
+            "spread": 0.0092,
+            "commit": "0fb11d2103e0"
+          },
+          {
+            "tok_s": 7267.8,
+            "runs": [
+              7218.3,
+              7267.8,
+              7308.2
+            ],
+            "spread": 0.0124,
+            "commit": "0fb11d2103e0"
+          }
+        ]
+      },
+      "ratio": 0.9983,
+      "reference_moved": 0.0004,
+      "verdict": "pass"
+    }
+  },
+  "max_deviation": 0.0129,
+  "verdict": "pass",
+  "exit_code": 0
+}

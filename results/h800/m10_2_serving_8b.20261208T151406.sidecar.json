@@ -1,0 +1,685 @@
+{
+  "run_id": "20261208T151406",
+  "config": {
+    "url": "http://127.0.0.1:18000",
+    "server_kind": "miniserve",
+    "label": "miniserve",
+    "model_name": "Qwen/Qwen3-8B",
+    "tokenizer": "/cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6255188de91218",
+    "concurrency": [
+      1,
+      32,
+      256,
+      512,
+      1024
+    ],
+    "scenario": [
+      "D(1024,256)"
+    ],
+    "max_time_per_run": 2,
+    "max_requests_per_run": 16384,
+    "warmup_s": 30.0,
+    "sampling": {
+      "temperature": 0,
+      "ignore_eos": true
+    },
+    "server_engine": null,
+    "server_version": null,
+    "wait_s": 600.0,
+    "out": "m10_2_serving_8b",
+    "results_dir": "results/h800",
+    "preflight_json": "/root/autodl-tmp/logs/m10_2_preflight.json",
+    "fail_on_errors": false,
+    "allow_dirty": false,
+    "image": "genai-bench-0.0.5 packages:78e72f489446fa80"
+  },
+  "environment": {
+    "client": "genai-bench genai-bench version 0.0.5",
+    "cpu": "Intel(R) Xeon(R) Platinum 8458P",
+    "torch": "2.9.1+cu128",
+    "cuda": "12.8",
+    "flashinfer": "0.6.7.post3",
+    "gpu": "NVIDIA H800 PCIe",
+    "gpu_memory_bytes": 85019590656,
+    "git_commit": "0fb11d2103e032e696e9b120d4f48b6a2176f13f",
+    "git_dirty": false,
+    "client_open_files_limit": 65536,
+    "instance": "D",
+    "server_env": {
+      "engine": "miniserve",
+      "env_ref": "miniserve uv.lock:21b2d9e45ec4bd1a",
+      "startup": "",
+      "log": "m10_2_server_8b_miniserve_151352.log"
+    }
+  },
+  "preflight": {
+    "idle_gpu": {
+      "t": 664860.82799911,
+      "name": "NVIDIA H800 PCIe",
+      "sm_mhz": 405,
+      "mem_mhz": 1593,
+      "temp_c": 48,
+      "power_w": 54.34,
+      "power_limit_w": 350.0,
+      "reasons": "0x0000000000000001",
+      "util": 0,
+      "mem_used_mib": 0,
+      "mem_util": 0
+    },
+    "idle_power_limit_w": [
+      350.0,
+      350.0,
+      350.0,
+      350.0,
+      350.0,
+      350.0
+    ],
+    "power_max_limit_w": 350.0,
+    "host": null
+  },
+  "warmup": {
+    "seconds": 30.0,
+    "ratio": 0.25,
+    "note": "genai-bench discards this fraction of every run; both sides of a comparison use the same seconds"
+  },
+  "gpu_during_runs": {
+    "num_samples": 1217,
+    "sm_mhz": {
+      "min": 900,
+      "max": 1755,
+      "mean": 1418.39
+    },
+    "mem_mhz": {
+      "min": 1593,
+      "max": 1593,
+      "mean": 1593.0
+    },
+    "temp_c": {
+      "min": 55,
+      "max": 89,
+      "mean": 80.42
+    },
+    "power_w": {
+      "min": 92.21,
+      "max": 360.28,
+      "mean": 269.81
+    },
+    "power_limit_w": {
+      "min": 350.0,
+      "max": 350.0,
+      "mean": 350.0
+    },
+    "clocks_event_reasons": [
+      "0x0000000000000000",
+      "0x0000000000000004",
+      "0x0000000000000020",
+      "0x0000000000000024"
+    ],
+    "mem_util_pct": {
+      "min": 0,
+      "max": 90,
+      "mean": 57.54
+    }
+  },
+  "per_concurrency": {
+    "c1": {
+      "engine": {
+        "steps": 8795,
+        "prefill_steps": 35,
+        "decode_steps": 8760,
+        "mixed_steps": 0,
+        "decode_rows": 8760,
+        "steps_with_decode": 8760,
+        "prefill_tokens": 35445,
+        "preemptions": 0,
+        "running_batch_mean": 1.0,
+        "running_at_end": 0,
+        "waiting_at_end": 0
+      },
+      "gpu_while_loaded": {
+        "num_samples": 217,
+        "util_min": 50,
+        "sm_mhz": {
+          "min": 1500,
+          "max": 1755,
+          "mean": 1749.12
+        },
+        "temp_c": {
+          "min": 58,
+          "max": 74,
+          "mean": 70.68
+        },
+        "power_w": {
+          "min": 176.76,
+          "max": 246.12,
+          "mean": 238.82
+        },
+        "power_limit_w": {
+          "min": 350.0,
+          "max": 350.0,
+          "mean": 350.0
+        },
+        "clocks_event_reasons": [
+          "0x0000000000000000",
+          "0x0000000000000004"
+        ]
+      },
+      "gpu": {
+        "num_samples": 239,
+        "sm_mhz": {
+          "min": 1500,
+          "max": 1755,
+          "mean": 1749.67
+        },
+        "mem_mhz": {
+          "min": 1593,
+          "max": 1593,
+          "mean": 1593.0
+        },
+        "temp_c": {
+          "min": 55,
+          "max": 74,
+          "mean": 69.72
+        },
+        "power_w": {
+          "min": 92.21,
+          "max": 246.12,
+          "mean": 225.91
+        },
+        "power_limit_w": {
+          "min": 350.0,
+          "max": 350.0,
+          "mean": 350.0
+        },
+        "clocks_event_reasons": [
+          "0x0000000000000000",
+          "0x0000000000000004"
+        ],
+        "mem_util_pct": {
+          "min": 0,
+          "max": 70,
+          "mean": 62.86
+        }
+      },
+      "kept": [
+        "D1024_256_text-to-text_num_concurrency_1_time_120s.json"
+      ],
+      "dropped": [
+        "c1_summary.xlsx",
+        "interim_D1024_256_output_speed_vs_throughput.png",
+        "traffic_scenario_Error Rates by HTTP Status vs Concurrency.png",
+        "traffic_scenario_Mean E2E Latency per Request vs RPS.png",
+        "traffic_scenario_Output Inference Speed per Request vs Output Throughput of Server.png",
+        "traffic_scenario_Output Inference Speed per Request vs Total Throughput Input + Output of Server.png",
+        "traffic_scenario_P90 E2E Latency per Request vs RPS.png",
+        "traffic_scenario_P99 E2E Latency per Request vs RPS.png",
+        "traffic_scenario_TTFT vs Output Throughput of Server.png",
+        "traffic_scenario_TTFT vs Total Throughput Input + Output of Server.png",
+        "traffic_scenario_combined_plots_2x4.png"
+      ]
+    },
+    "c32": {
+      "engine": {
+        "steps": 4936,
+        "prefill_steps": 1,
+        "decode_steps": 4739,
+        "mixed_steps": 196,
+        "decode_rows": 155121,
+        "steps_with_decode": 4935,
+        "prefill_tokens": 638008,
+        "preemptions": 0,
+        "running_batch_mean": 31.43,
+        "running_at_end": 0,
+        "waiting_at_end": 0
+      },
+      "gpu_while_loaded": {
+        "num_samples": 217,
+        "util_min": 50,
+        "sm_mhz": {
+          "min": 1020,
+          "max": 1755,
+          "mean": 1593.59
+        },
+        "temp_c": {
+          "min": 66,
+          "max": 88,
+          "mean": 82.83
+        },
+        "power_w": {
+          "min": 216.96,
+          "max": 356.93,
+          "mean": 297.97
+        },
+        "power_limit_w": {
+          "min": 350.0,
+          "max": 350.0,
+          "mean": 350.0
+        },
+        "clocks_event_reasons": [
+          "0x0000000000000000",
+          "0x0000000000000004",
+          "0x0000000000000020",
+          "0x0000000000000024"
+        ]
+      },
+      "gpu": {
+        "num_samples": 242,
+        "sm_mhz": {
+          "min": 1020,
+          "max": 1755,
+          "mean": 1610.27
+        },
+        "mem_mhz": {
+          "min": 1593,
+          "max": 1593,
+          "mean": 1593.0
+        },
+        "temp_c": {
+          "min": 57,
+          "max": 88,
+          "mean": 81.04
+        },
+        "power_w": {
+          "min": 93.35,
+          "max": 356.93,
+          "mean": 277.94
+        },
+        "power_limit_w": {
+          "min": 350.0,
+          "max": 350.0,
+          "mean": 350.0
+        },
+        "clocks_event_reasons": [
+          "0x0000000000000000",
+          "0x0000000000000004",
+          "0x0000000000000020",
+          "0x0000000000000024"
+        ],
+        "mem_util_pct": {
+          "min": 0,
+          "max": 73,
+          "mean": 60.16
+        }
+      },
+      "kept": [
+        "D1024_256_text-to-text_num_concurrency_32_time_120s.json"
+      ],
+      "dropped": [
+        "c32_summary.xlsx",
+        "interim_D1024_256_output_speed_vs_throughput.png",
+        "traffic_scenario_Error Rates by HTTP Status vs Concurrency.png",
+        "traffic_scenario_Mean E2E Latency per Request vs RPS.png",
+        "traffic_scenario_Output Inference Speed per Request vs Output Throughput of Server.png",
+        "traffic_scenario_Output Inference Speed per Request vs Total Throughput Input + Output of Server.png",
+        "traffic_scenario_P90 E2E Latency per Request vs RPS.png",
+        "traffic_scenario_P99 E2E Latency per Request vs RPS.png",
+        "traffic_scenario_TTFT vs Output Throughput of Server.png",
+        "traffic_scenario_TTFT vs Total Throughput Input + Output of Server.png",
+        "traffic_scenario_combined_plots_2x4.png"
+      ]
+    },
+    "c256": {
+      "engine": {
+        "steps": 1097,
+        "prefill_steps": 1,
+        "decode_steps": 761,
+        "mixed_steps": 335,
+        "decode_rows": 268427,
+        "steps_with_decode": 1096,
+        "prefill_tokens": 1275606,
+        "preemptions": 0,
+        "running_batch_mean": 244.92,
+        "running_at_end": 0,
+        "waiting_at_end": 0
+      },
+      "gpu_while_loaded": {
+        "num_samples": 213,
+        "util_min": 50,
+        "sm_mhz": {
+          "min": 900,
+          "max": 1530,
+          "mean": 1179.51
+        },
+        "temp_c": {
+          "min": 69,
+          "max": 88,
+          "mean": 86.69
+        },
+        "power_w": {
+          "min": 226.34,
+          "max": 360.28,
+          "mean": 310.59
+        },
+        "power_limit_w": {
+          "min": 350.0,
+          "max": 350.0,
+          "mean": 350.0
+        },
+        "clocks_event_reasons": [
+          "0x0000000000000004",
+          "0x0000000000000020"
+        ]
+      },
+      "gpu": {
+        "num_samples": 245,
+        "sm_mhz": {
+          "min": 900,
+          "max": 1755,
+          "mean": 1253.76
+        },
+        "mem_mhz": {
+          "min": 1593,
+          "max": 1593,
+          "mean": 1593.0
+        },
+        "temp_c": {
+          "min": 60,
+          "max": 88,
+          "mean": 84.2
+        },
+        "power_w": {
+          "min": 95.37,
+          "max": 360.28,
+          "mean": 284.79
+        },
+        "power_limit_w": {
+          "min": 350.0,
+          "max": 350.0,
+          "mean": 350.0
+        },
+        "clocks_event_reasons": [
+          "0x0000000000000000",
+          "0x0000000000000004",
+          "0x0000000000000020",
+          "0x0000000000000024"
+        ],
+        "mem_util_pct": {
+          "min": 0,
+          "max": 90,
+          "mean": 56.62
+        }
+      },
+      "kept": [
+        "D1024_256_text-to-text_num_concurrency_256_time_120s.json"
+      ],
+      "dropped": [
+        "c256_summary.xlsx",
+        "interim_D1024_256_output_speed_vs_throughput.png",
+        "traffic_scenario_Error Rates by HTTP Status vs Concurrency.png",
+        "traffic_scenario_Mean E2E Latency per Request vs RPS.png",
+        "traffic_scenario_Output Inference Speed per Request vs Output Throughput of Server.png",
+        "traffic_scenario_Output Inference Speed per Request vs Total Throughput Input + Output of Server.png",
+        "traffic_scenario_P90 E2E Latency per Request vs RPS.png",
+        "traffic_scenario_P99 E2E Latency per Request vs RPS.png",
+        "traffic_scenario_TTFT vs Output Throughput of Server.png",
+        "traffic_scenario_TTFT vs Total Throughput Input + Output of Server.png",
+        "traffic_scenario_combined_plots_2x4.png"
+      ]
+    },
+    "c512": {
+      "engine": {
+        "steps": 844,
+        "prefill_steps": 1,
+        "decode_steps": 487,
+        "mixed_steps": 356,
+        "decode_rows": 246987,
+        "steps_with_decode": 843,
+        "prefill_tokens": 1289048,
+        "preemptions": 138,
+        "running_batch_mean": 292.99,
+        "running_at_end": 0,
+        "waiting_at_end": 0
+      },
+      "gpu_while_loaded": {
+        "num_samples": 209,
+        "util_min": 50,
+        "sm_mhz": {
+          "min": 945,
+          "max": 1485,
+          "mean": 1151.91
+        },
+        "temp_c": {
+          "min": 64,
+          "max": 89,
+          "mean": 86.58
+        },
+        "power_w": {
+          "min": 152.12,
+          "max": 348.68,
+          "mean": 309.99
+        },
+        "power_limit_w": {
+          "min": 350.0,
+          "max": 350.0,
+          "mean": 350.0
+        },
+        "clocks_event_reasons": [
+          "0x0000000000000004",
+          "0x0000000000000020"
+        ]
+      },
+      "gpu": {
+        "num_samples": 244,
+        "sm_mhz": {
+          "min": 945,
+          "max": 1755,
+          "mean": 1237.5
+        },
+        "mem_mhz": {
+          "min": 1593,
+          "max": 1593,
+          "mean": 1593.0
+        },
+        "temp_c": {
+          "min": 59,
+          "max": 89,
+          "mean": 83.86
+        },
+        "power_w": {
+          "min": 94.84,
+          "max": 348.68,
+          "mean": 282.69
+        },
+        "power_limit_w": {
+          "min": 350.0,
+          "max": 350.0,
+          "mean": 350.0
+        },
+        "clocks_event_reasons": [
+          "0x0000000000000000",
+          "0x0000000000000004",
+          "0x0000000000000020",
+          "0x0000000000000024"
+        ],
+        "mem_util_pct": {
+          "min": 0,
+          "max": 83,
+          "mean": 54.89
+        }
+      },
+      "kept": [
+        "D1024_256_text-to-text_num_concurrency_512_time_120s.json"
+      ],
+      "dropped": [
+        "c512_summary.xlsx",
+        "interim_D1024_256_output_speed_vs_throughput.png",
+        "traffic_scenario_Error Rates by HTTP Status vs Concurrency.png",
+        "traffic_scenario_Mean E2E Latency per Request vs RPS.png",
+        "traffic_scenario_Output Inference Speed per Request vs Output Throughput of Server.png",
+        "traffic_scenario_Output Inference Speed per Request vs Total Throughput Input + Output of Server.png",
+        "traffic_scenario_P90 E2E Latency per Request vs RPS.png",
+        "traffic_scenario_P99 E2E Latency per Request vs RPS.png",
+        "traffic_scenario_TTFT vs Output Throughput of Server.png",
+        "traffic_scenario_TTFT vs Total Throughput Input + Output of Server.png",
+        "traffic_scenario_combined_plots_2x4.png"
+      ]
+    },
+    "c1024": {
+      "engine": {
+        "steps": 833,
+        "prefill_steps": 1,
+        "decode_steps": 484,
+        "mixed_steps": 348,
+        "decode_rows": 243726,
+        "steps_with_decode": 832,
+        "prefill_tokens": 1250276,
+        "preemptions": 134,
+        "running_batch_mean": 292.94,
+        "running_at_end": 0,
+        "waiting_at_end": 0
+      },
+      "gpu_while_loaded": {
+        "num_samples": 207,
+        "util_min": 50,
+        "sm_mhz": {
+          "min": 975,
+          "max": 1695,
+          "mean": 1155.36
+        },
+        "temp_c": {
+          "min": 64,
+          "max": 89,
+          "mean": 86.44
+        },
+        "power_w": {
+          "min": 158.02,
+          "max": 349.88,
+          "mean": 309.58
+        },
+        "power_limit_w": {
+          "min": 350.0,
+          "max": 350.0,
+          "mean": 350.0
+        },
+        "clocks_event_reasons": [
+          "0x0000000000000004",
+          "0x0000000000000020"
+        ]
+      },
+      "gpu": {
+        "num_samples": 246,
+        "sm_mhz": {
+          "min": 975,
+          "max": 1755,
+          "mean": 1249.82
+        },
+        "mem_mhz": {
+          "min": 1593,
+          "max": 1593,
+          "mean": 1593.0
+        },
+        "temp_c": {
+          "min": 58,
+          "max": 89,
+          "mean": 83.14
+        },
+        "power_w": {
+          "min": 93.5,
+          "max": 349.88,
+          "mean": 277.51
+        },
+        "power_limit_w": {
+          "min": 350.0,
+          "max": 350.0,
+          "mean": 350.0
+        },
+        "clocks_event_reasons": [
+          "0x0000000000000000",
+          "0x0000000000000004",
+          "0x0000000000000020"
+        ],
+        "mem_util_pct": {
+          "min": 0,
+          "max": 81,
+          "mean": 53.59
+        }
+      },
+      "kept": [
+        "D1024_256_text-to-text_num_concurrency_1024_time_120s.json"
+      ],
+      "dropped": [
+        "c1024_summary.xlsx",
+        "interim_D1024_256_output_speed_vs_throughput.png",
+        "traffic_scenario_Error Rates by HTTP Status vs Concurrency.png",
+        "traffic_scenario_Mean E2E Latency per Request vs RPS.png",
+        "traffic_scenario_Output Inference Speed per Request vs Output Throughput of Server.png",
+        "traffic_scenario_Output Inference Speed per Request vs Total Throughput Input + Output of Server.png",
+        "traffic_scenario_P90 E2E Latency per Request vs RPS.png",
+        "traffic_scenario_P99 E2E Latency per Request vs RPS.png",
+        "traffic_scenario_TTFT vs Output Throughput of Server.png",
+        "traffic_scenario_TTFT vs Total Throughput Input + Output of Server.png",
+        "traffic_scenario_combined_plots_2x4.png"
+      ]
+    }
+  },
+  "fairness": {
+    "client": "genai-bench genai-bench version 0.0.5",
+    "client_host": "D",
+    "server": "miniserve",
+    "server_host": "127.0.0.1",
+    "server_engine": {
+      "attention": "paged",
+      "max_running": 1024,
+      "max_prefill_tokens": 16384,
+      "chunked_prefill_size": 4096,
+      "schedule_policy": "fcfs",
+      "overlap": true,
+      "radix": true,
+      "kv_pool_tokens": 365216,
+      "kv_pool_blocks": 22826,
+      "block_size": 16,
+      "block_backend": "python",
+      "cuda_graph": true,
+      "cuda_graph_buckets": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        128,
+        256,
+        512
+      ],
+      "cuda_graph_bytes": 379657728,
+      "cuda_graph_capture_s": 0.85,
+      "dtype": "bfloat16",
+      "fused_ops": false
+    },
+    "server_runtime": {
+      "torch": "2.9.1+cu128",
+      "cuda": "12.8",
+      "flashinfer": "0.6.7.post3",
+      "gpu": "NVIDIA H800 PCIe",
+      "gpu_memory_bytes": 85019590656,
+      "git_commit": "0fb11d2103e032e696e9b120d4f48b6a2176f13f",
+      "git_dirty": false
+    },
+    "model": {
+      "repo_id": "Qwen/Qwen3-8B",
+      "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "path": "/root/autodl-tmp/cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6255188de91218"
+    },
+    "sampling": {
+      "temperature": 0,
+      "ignore_eos": true
+    },
+    "scenarios": [
+      "D(1024,256)"
+    ],
+    "concurrency": [
+      1,
+      32,
+      256,
+      512,
+      1024
+    ],
+    "warmup_s": 30.0,
+    "warmup_ratio": 0.25,
+    "image": "genai-bench-0.0.5 packages:78e72f489446fa80",
+    "cpu": "Intel(R) Xeon(R) Platinum 8458P",
+    "blueprint_commit": "9a91cfafe754aa85daee49998176275667eb58f2"
+  },
+  "raw": "m10_2_serving_8b.20261208T151406.genai-bench"
+}

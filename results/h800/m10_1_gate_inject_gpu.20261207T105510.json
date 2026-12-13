@@ -1,0 +1,111 @@
+{
+  "caliber": "h800",
+  "device": "NVIDIA H800 PCIe",
+  "instance": "D",
+  "reference_commit": "278ed8df57cae7c07f6c842bb0d79acbbb45a083",
+  "current_commit": "882f08b196efc629664101c7f1a4ee71d40d42e8",
+  "current_from": "worktree",
+  "inject": "gpu",
+  "shrink": null,
+  "tolerance": 0.05,
+  "unsteady": 0.025,
+  "order": [
+    "reference",
+    "current",
+    "current",
+    "reference"
+  ],
+  "started": "2026-12-07T11:25:26+08:00",
+  "elapsed_s": 445.2,
+  "host_before": "(not recorded)",
+  "host_after": "(not recorded)",
+  "arms": {
+    "h800_8b_fused": {
+      "args": [
+        "--model",
+        "8B",
+        "--fused-ops",
+        "--attn-workspace-mb",
+        "512",
+        "--workload",
+        "unique",
+        "--groups",
+        "32",
+        "--per-group",
+        "16",
+        "--prefix-len",
+        "96",
+        "--suffix-len",
+        "32",
+        "--output-len",
+        "256",
+        "--max-running",
+        "128",
+        "--cuda-graph-max-bs",
+        "128",
+        "--kv-pool-tokens",
+        "200000",
+        "--rounds",
+        "3",
+        "--warmup-min-s",
+        "30"
+      ],
+      "reference": {
+        "median_tok_s": 7765.9,
+        "processes": [
+          {
+            "tok_s": 7768.6,
+            "runs": [
+              7765.5,
+              7768.6,
+              7773.4
+            ],
+            "spread": 0.001,
+            "commit": "278ed8df57ca"
+          },
+          {
+            "tok_s": 7759.0,
+            "runs": [
+              7752.7,
+              7759.0,
+              7766.3
+            ],
+            "spread": 0.0018,
+            "commit": "278ed8df57ca"
+          }
+        ]
+      },
+      "current": {
+        "median_tok_s": 6996.4,
+        "processes": [
+          {
+            "tok_s": 6996.9,
+            "runs": [
+              6995.9,
+              6996.9,
+              7000.5
+            ],
+            "spread": 0.0007,
+            "commit": "882f08b196ef"
+          },
+          {
+            "tok_s": 6979.5,
+            "runs": [
+              6977.5,
+              6979.5,
+              6998.2
+            ],
+            "spread": 0.003,
+            "commit": "882f08b196ef"
+          }
+        ]
+      },
+      "ratio": 0.9009,
+      "reference_moved": 0.0012,
+      "verdict": "fail"
+    }
+  },
+  "max_deviation": 0.0991,
+  "verdict": "fail",
+  "exit_code": 1
+}

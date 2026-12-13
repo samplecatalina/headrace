@@ -1,0 +1,409 @@
+{
+ "workloads": {
+  "evict_big/cache": {
+   "config": {
+    "workload": "shared",
+    "groups": 1024,
+    "per_group": 4,
+    "prefix_len": 512,
+    "suffix_len": 32,
+    "output_len": 32,
+    "pool": 335000
+   },
+   "policy": "cache",
+   "reps": [
+    {
+     "steps": 2128,
+     "wall_s": 28.798,
+     "output_tok_s": 4555.0,
+     "engine_step_total_ms": 28473.0,
+     "radix_share_of_step": 0.27956,
+     "max_nodes": 4276,
+     "max_cached_blocks": 20877,
+     "ops": {
+      "engine.step": {
+       "calls": 2128,
+       "total_ms": 28473.028,
+       "per_step_ms": 13.3802
+      },
+      "kv.acquire": {
+       "calls": 4096,
+       "total_ms": 201.833,
+       "per_step_ms": 0.0948
+      },
+      "kv.commit": {
+       "calls": 8273,
+       "total_ms": 391.365,
+       "per_step_ms": 0.1839
+      },
+      "kv.order_by_cached_prefix": {
+       "calls": 2128,
+       "total_ms": 6280.2,
+       "per_step_ms": 2.9512
+      },
+      "kv.release": {
+       "calls": 4096,
+       "total_ms": 274.051,
+       "per_step_ms": 0.1288
+      },
+      "kv.reserve": {
+       "calls": 2127,
+       "total_ms": 1011.925,
+       "per_step_ms": 0.4755
+      },
+      "policy.order[cache]": {
+       "calls": 2128,
+       "total_ms": 6284.584,
+       "per_step_ms": 2.9533
+      },
+      "radix_total": {
+       "calls": 0,
+       "total_ms": 7959.955,
+       "per_step_ms": 3.7406
+      },
+      "scheduler.schedule": {
+       "calls": 2128,
+       "total_ms": 6940.273,
+       "per_step_ms": 3.2614
+      },
+      "tree.evict": {
+       "calls": 588,
+       "total_ms": 1007.91,
+       "per_step_ms": 0.4736
+      },
+      "tree.insert": {
+       "calls": 8273,
+       "total_ms": 264.33,
+       "per_step_ms": 0.1242
+      },
+      "tree.lock": {
+       "calls": 12369,
+       "total_ms": 8.905,
+       "per_step_ms": 0.0042
+      },
+      "tree.match": {
+       "calls": 4096,
+       "total_ms": 104.327,
+       "per_step_ms": 0.049
+      },
+      "tree.order_by_cached_prefix": {
+       "calls": 2128,
+       "total_ms": 6276.159,
+       "per_step_ms": 2.9493
+      },
+      "tree.prefix_lens": {
+       "calls": 2128,
+       "total_ms": 4181.886,
+       "per_step_ms": 1.9652
+      },
+      "tree.unlock": {
+       "calls": 12369,
+       "total_ms": 7.979,
+       "per_step_ms": 0.0037
+      }
+     }
+    },
+    {
+     "steps": 2128,
+     "wall_s": 28.605,
+     "output_tok_s": 4585.7,
+     "engine_step_total_ms": 28160.3,
+     "radix_share_of_step": 0.27854,
+     "max_nodes": 4282,
+     "max_cached_blocks": 20874,
+     "ops": {
+      "engine.step": {
+       "calls": 2128,
+       "total_ms": 28160.314,
+       "per_step_ms": 13.2332
+      },
+      "kv.acquire": {
+       "calls": 4096,
+       "total_ms": 196.939,
+       "per_step_ms": 0.0925
+      },
+      "kv.commit": {
+       "calls": 8274,
+       "total_ms": 393.064,
+       "per_step_ms": 0.1847
+      },
+      "kv.order_by_cached_prefix": {
+       "calls": 2128,
+       "total_ms": 6210.03,
+       "per_step_ms": 2.9182
+      },
+      "kv.release": {
+       "calls": 4096,
+       "total_ms": 277.997,
+       "per_step_ms": 0.1306
+      },
+      "kv.reserve": {
+       "calls": 2127,
+       "total_ms": 968.81,
+       "per_step_ms": 0.4553
+      },
+      "policy.order[cache]": {
+       "calls": 2128,
+       "total_ms": 6214.263,
+       "per_step_ms": 2.9202
+      },
+      "radix_total": {
+       "calls": 0,
+       "total_ms": 7843.731,
+       "per_step_ms": 3.686
+      },
+      "scheduler.schedule": {
+       "calls": 2128,
+       "total_ms": 6860.278,
+       "per_step_ms": 3.2238
+      },
+      "tree.evict": {
+       "calls": 563,
+       "total_ms": 989.86,
+       "per_step_ms": 0.4652
+      },
+      "tree.insert": {
+       "calls": 8274,
+       "total_ms": 269.071,
+       "per_step_ms": 0.1264
+      },
+      "tree.lock": {
+       "calls": 12370,
+       "total_ms": 8.814,
+       "per_step_ms": 0.0041
+      },
+      "tree.match": {
+       "calls": 4096,
+       "total_ms": 103.294,
+       "per_step_ms": 0.0485
+      },
+      "tree.order_by_cached_prefix": {
+       "calls": 2128,
+       "total_ms": 6206.233,
+       "per_step_ms": 2.9165
+      },
+      "tree.prefix_lens": {
+       "calls": 2128,
+       "total_ms": 4153.005,
+       "per_step_ms": 1.9516
+      },
+      "tree.unlock": {
+       "calls": 12370,
+       "total_ms": 7.936,
+       "per_step_ms": 0.0037
+      }
+     }
+    }
+   ]
+  },
+  "many_small_big/cache": {
+   "config": {
+    "workload": "shared",
+    "groups": 256,
+    "per_group": 16,
+    "prefix_len": 256,
+    "suffix_len": 16,
+    "output_len": 32,
+    "pool": 335000
+   },
+   "policy": "cache",
+   "reps": [
+    {
+     "steps": 2116,
+     "wall_s": 18.028,
+     "output_tok_s": 7278.2,
+     "engine_step_total_ms": 17727.9,
+     "radix_share_of_step": 0.40935,
+     "max_nodes": 8389,
+     "max_cached_blocks": 12224,
+     "ops": {
+      "engine.step": {
+       "calls": 2116,
+       "total_ms": 17727.856,
+       "per_step_ms": 8.378
+      },
+      "kv.acquire": {
+       "calls": 4096,
+       "total_ms": 109.054,
+       "per_step_ms": 0.0515
+      },
+      "kv.commit": {
+       "calls": 8198,
+       "total_ms": 353.036,
+       "per_step_ms": 0.1668
+      },
+      "kv.order_by_cached_prefix": {
+       "calls": 2116,
+       "total_ms": 6748.956,
+       "per_step_ms": 3.1895
+      },
+      "kv.release": {
+       "calls": 4096,
+       "total_ms": 287.412,
+       "per_step_ms": 0.1358
+      },
+      "kv.reserve": {
+       "calls": 2115,
+       "total_ms": 2.877,
+       "per_step_ms": 0.0014
+      },
+      "policy.order[cache]": {
+       "calls": 2116,
+       "total_ms": 6753.118,
+       "per_step_ms": 3.1915
+      },
+      "radix_total": {
+       "calls": 0,
+       "total_ms": 7256.944,
+       "per_step_ms": 3.4296
+      },
+      "scheduler.schedule": {
+       "calls": 2116,
+       "total_ms": 7278.14,
+       "per_step_ms": 3.4396
+      },
+      "tree.evict": {
+       "calls": 1,
+       "total_ms": 0.004,
+       "per_step_ms": 0.0
+      },
+      "tree.insert": {
+       "calls": 8198,
+       "total_ms": 276.004,
+       "per_step_ms": 0.1304
+      },
+      "tree.lock": {
+       "calls": 12294,
+       "total_ms": 7.345,
+       "per_step_ms": 0.0035
+      },
+      "tree.match": {
+       "calls": 4096,
+       "total_ms": 55.581,
+       "per_step_ms": 0.0263
+      },
+      "tree.order_by_cached_prefix": {
+       "calls": 2116,
+       "total_ms": 6745.192,
+       "per_step_ms": 3.1877
+      },
+      "tree.prefix_lens": {
+       "calls": 2116,
+       "total_ms": 4677.76,
+       "per_step_ms": 2.2107
+      },
+      "tree.unlock": {
+       "calls": 12294,
+       "total_ms": 7.132,
+       "per_step_ms": 0.0034
+      }
+     }
+    },
+    {
+     "steps": 2116,
+     "wall_s": 18.096,
+     "output_tok_s": 7252.0,
+     "engine_step_total_ms": 17752.6,
+     "radix_share_of_step": 0.40922,
+     "max_nodes": 8388,
+     "max_cached_blocks": 12224,
+     "ops": {
+      "engine.step": {
+       "calls": 2116,
+       "total_ms": 17752.558,
+       "per_step_ms": 8.3897
+      },
+      "kv.acquire": {
+       "calls": 4096,
+       "total_ms": 113.873,
+       "per_step_ms": 0.0538
+      },
+      "kv.commit": {
+       "calls": 8198,
+       "total_ms": 224.194,
+       "per_step_ms": 0.106
+      },
+      "kv.order_by_cached_prefix": {
+       "calls": 2116,
+       "total_ms": 6875.731,
+       "per_step_ms": 3.2494
+      },
+      "kv.release": {
+       "calls": 4096,
+       "total_ms": 161.218,
+       "per_step_ms": 0.0762
+      },
+      "kv.reserve": {
+       "calls": 2115,
+       "total_ms": 3.22,
+       "per_step_ms": 0.0015
+      },
+      "policy.order[cache]": {
+       "calls": 2116,
+       "total_ms": 6880.437,
+       "per_step_ms": 3.2516
+      },
+      "radix_total": {
+       "calls": 0,
+       "total_ms": 7264.767,
+       "per_step_ms": 3.4333
+      },
+      "scheduler.schedule": {
+       "calls": 2116,
+       "total_ms": 7422.788,
+       "per_step_ms": 3.5079
+      },
+      "tree.evict": {
+       "calls": 1,
+       "total_ms": 31.538,
+       "per_step_ms": 0.0149
+      },
+      "tree.insert": {
+       "calls": 8198,
+       "total_ms": 145.388,
+       "per_step_ms": 0.0687
+      },
+      "tree.lock": {
+       "calls": 12294,
+       "total_ms": 7.461,
+       "per_step_ms": 0.0035
+      },
+      "tree.match": {
+       "calls": 4096,
+       "total_ms": 56.966,
+       "per_step_ms": 0.0269
+      },
+      "tree.order_by_cached_prefix": {
+       "calls": 2116,
+       "total_ms": 6871.559,
+       "per_step_ms": 3.2474
+      },
+      "tree.prefix_lens": {
+       "calls": 2116,
+       "total_ms": 4724.648,
+       "per_step_ms": 2.2328
+      },
+      "tree.unlock": {
+       "calls": 12294,
+       "total_ms": 7.225,
+       "per_step_ms": 0.0034
+      }
+     }
+    }
+   ]
+  }
+ },
+ "git_commit": "a9cd3f1c6d1abe128aa9468f7aac58a6dc8a8951",
+ "argv": [
+  "engine",
+  "--block-backend",
+  "python",
+  "--workloads",
+  "evict_big",
+  "many_small_big",
+  "--policies",
+  "cache",
+  "--out",
+  "results/h800/m10_4_radix_host_python.json"
+ ]
+}

@@ -1,0 +1,363 @@
+{
+  "created": "2026-12-07T02:44:34+00:00",
+  "rounds": 5,
+  "scale": 1.0,
+  "iterations": {
+    "block_tables": 800000,
+    "dict_churn": 650000,
+    "sort_tuples": 50000,
+    "kwargs_calls": 1500000,
+    "int_arith": 1600000,
+    "listcomp_sum": 200000
+  },
+  "interps": {
+    "distro": "/usr/bin/python3.12",
+    "venv": "/opt/uv-python/cpython-3.12.12-linux-x86_64-gnu/bin/python3.12",
+    "uv3123": "/opt/uv-python/cpython-3.12.3-linux-x86_64-gnu/bin/python3.12"
+  },
+  "order": [
+    [
+      "distro",
+      "venv",
+      "uv3123"
+    ],
+    [
+      "uv3123",
+      "venv",
+      "distro"
+    ],
+    [
+      "distro",
+      "venv",
+      "uv3123"
+    ],
+    [
+      "uv3123",
+      "venv",
+      "distro"
+    ],
+    [
+      "distro",
+      "venv",
+      "uv3123"
+    ]
+  ],
+  "kernels": {
+    "distro": {
+      "block_tables": {
+        "ns_per_iter": [
+          565.72202875,
+          564.103215,
+          564.76819625,
+          566.71574,
+          579.5834175
+        ],
+        "median": 565.72202875,
+        "range": 0.027363619787273516
+      },
+      "dict_churn": {
+        "ns_per_iter": [
+          528.6646646153846,
+          528.5161046153846,
+          529.9849353846154,
+          537.0495538461538,
+          535.3802892307692
+        ],
+        "median": 529.9849353846154,
+        "range": 0.01610130526554754
+      },
+      "sort_tuples": {
+        "ns_per_iter": [
+          5527.93008,
+          5444.56576,
+          5466.26818,
+          5638.07694,
+          5517.5617
+        ],
+        "median": 5517.5617,
+        "range": 0.03507186516826799
+      },
+      "kwargs_calls": {
+        "ns_per_iter": [
+          206.99720933333333,
+          206.95105333333333,
+          207.29592533333334,
+          206.89160666666666,
+          207.220292
+        ],
+        "median": 206.99720933333333,
+        "range": 0.00195325660654486
+      },
+      "int_arith": {
+        "ns_per_iter": [
+          176.127088125,
+          176.397748125,
+          176.4997025,
+          176.4001125,
+          177.416716875
+        ],
+        "median": 176.4001125,
+        "range": 0.007310815915721094
+      },
+      "listcomp_sum": {
+        "ns_per_iter": [
+          1545.072835,
+          1549.48308,
+          1536.249775,
+          1539.562595,
+          1541.75391
+        ],
+        "median": 1541.75391,
+        "range": 0.008583279675288758
+      }
+    },
+    "venv": {
+      "block_tables": {
+        "ns_per_iter": [
+          558.68282375,
+          559.91582375,
+          558.96035125,
+          558.41331375,
+          560.0995175
+        ],
+        "median": 558.96035125,
+        "range": 0.0030166786360233885
+      },
+      "dict_churn": {
+        "ns_per_iter": [
+          575.1448615384616,
+          579.8777907692307,
+          577.7244907692308,
+          580.2500553846154,
+          577.0771292307693
+        ],
+        "median": 577.7244907692308,
+        "range": 0.008836727415443918
+      },
+      "sort_tuples": {
+        "ns_per_iter": [
+          6228.57214,
+          6209.1136,
+          6201.3911,
+          6192.06438,
+          6215.33502
+        ],
+        "median": 6209.1136,
+        "range": 0.00587970559920186
+      },
+      "kwargs_calls": {
+        "ns_per_iter": [
+          218.821212,
+          221.05895533333333,
+          219.215948,
+          218.70240466666667,
+          220.022812
+        ],
+        "median": 219.215948,
+        "range": 0.010749905233476277
+      },
+      "int_arith": {
+        "ns_per_iter": [
+          192.387736875,
+          193.392528125,
+          193.34386375,
+          193.670780625,
+          193.92845875
+        ],
+        "median": 193.392528125,
+        "range": 0.00796681179949285
+      },
+      "listcomp_sum": {
+        "ns_per_iter": [
+          1517.62636,
+          1488.84265,
+          1491.33631,
+          1501.03765,
+          1495.177835
+        ],
+        "median": 1495.177835,
+        "range": 0.01925102775483555
+      }
+    },
+    "uv3123": {
+      "block_tables": {
+        "ns_per_iter": [
+          938.2799575,
+          938.62313375,
+          938.90974125,
+          938.03547875,
+          940.4552525
+        ],
+        "median": 938.62313375,
+        "range": 0.002578003527712424
+      },
+      "dict_churn": {
+        "ns_per_iter": [
+          857.2529969230769,
+          863.0188676923077,
+          858.6686692307692,
+          858.37156,
+          859.61886
+        ],
+        "median": 858.6686692307692,
+        "range": 0.006714895949791777
+      },
+      "sort_tuples": {
+        "ns_per_iter": [
+          8204.3853,
+          8216.78602,
+          8229.76442,
+          8186.31412,
+          8230.73786
+        ],
+        "median": 8216.78602,
+        "range": 0.005406461832140942
+      },
+      "kwargs_calls": {
+        "ns_per_iter": [
+          351.951368,
+          355.822378,
+          353.23032066666667,
+          350.46624933333334,
+          350.2820893333333
+        ],
+        "median": 351.951368,
+        "range": 0.015741631288862322
+      },
+      "int_arith": {
+        "ns_per_iter": [
+          311.14572625,
+          312.00661375,
+          311.926713125,
+          312.01695625,
+          312.939844375
+        ],
+        "median": 312.00661375,
+        "range": 0.005750256712306668
+      },
+      "listcomp_sum": {
+        "ns_per_iter": [
+          3026.093255,
+          3021.67129,
+          3026.827875,
+          3040.45807,
+          3014.30783
+        ],
+        "median": 3026.093255,
+        "range": 0.008641584312311597
+      }
+    }
+  },
+  "checksums": {
+    "distro": {
+      "block_tables": 1007587500,
+      "dict_churn": 327506432,
+      "sort_tuples": 1603125,
+      "kwargs_calls": 193895600,
+      "int_arith": 110529386,
+      "listcomp_sum": 320000000
+    },
+    "venv": {
+      "block_tables": 1007587500,
+      "dict_churn": 327506432,
+      "sort_tuples": 1603125,
+      "kwargs_calls": 193895600,
+      "int_arith": 110529386,
+      "listcomp_sum": 320000000
+    },
+    "uv3123": {
+      "block_tables": 1007587500,
+      "dict_churn": 327506432,
+      "sort_tuples": 1603125,
+      "kwargs_calls": 193895600,
+      "int_arith": 110529386,
+      "listcomp_sum": 320000000
+    }
+  },
+  "checksums_agree": true,
+  "interpreters": {
+    "distro": {
+      "version": "3.12.16 (main, Oct 26 2026, 15:28:01) [GCC 11.4.0]",
+      "executable": "/usr/bin/python3.12",
+      "implementation": "CPython",
+      "compiler": "GCC 11.4.0",
+      "sysconfig": {
+        "CONFIG_ARGS": "'--enable-shared' '--prefix=/usr' '--libdir=/usr/lib/x86_64-linux-gnu' '--enable-ipv6' '--enable-loadable-sqlite-extensions' '--with-dbmliborder=bdb:gdbm' '--with-computed-gotos' '--without-ensurepip' '--with-system-expat' 'MKDIR_P=/bin/mkdir -p' 'CC=x86_64-linux-gnu-gcc' 'CFLAGS=-g       -fstack-protector-strong -Wformat -Werror=format-security ' 'LDFLAGS=-Wl,-Bsymbolic-functions      -g -fwrapv -O2   ' 'CPPFLAGS=-Wdate-time -D_FORTIFY_SOURCE=2'",
+        "PY_CFLAGS": "-fno-strict-overflow -Wsign-compare -DNDEBUG -g -O2 -Wall -g       -fstack-protector-strong -Wformat -Werror=format-security  -g -fwrapv -O2   ",
+        "PY_CFLAGS_NODIST": "-std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden  -I../Include/internal",
+        "Py_ENABLE_SHARED": 1,
+        "LDFLAGS": "-Wl,-Bsymbolic-functions      -g -fwrapv -O2   ",
+        "CC": "x86_64-linux-gnu-gcc"
+      }
+    },
+    "venv": {
+      "version": "3.12.12 (main, Jan 27 2026, 23:58:14) [Clang 21.1.4 ]",
+      "executable": "/opt/uv-python/cpython-3.12.12-linux-x86_64-gnu/bin/python3.12",
+      "implementation": "CPython",
+      "compiler": "Clang 21.1.4 ",
+      "sysconfig": {
+        "CONFIG_ARGS": "'--build=x86_64-unknown-linux-gnu' '--host=x86_64-unknown-linux-gnu' '--prefix=/install' '--with-openssl=/tools/deps' '--with-system-expat' '--with-system-libmpdec' '--without-ensurepip' '--with-readline=editline' '--enable-static-libpython-for-interpreter' '--enable-shared' '--enable-optimizations' '--enable-bolt' '--with-lto' '--with-build-python=/tools/host/bin/python3.12' '--with-dbmliborder=bdb' 'build_alias=x86_64-unknown-linux-gnu' 'host_alias=x86_64-unknown-linux-gnu' 'PKG_CONFIG=pkg-config --static' 'PKG_CONFIG_PATH=/tools/deps/share/pkgconfig:/tools/deps/lib/pkgconfig' 'CC=clang' 'CFLAGS=-O3 -fPIC ' 'LDFLAGS= -Wl,--exclude-libs,ALL -LModules/_hacl' 'CPPFLAGS=-O3 -fPIC ' 'PROFILE_TASK=-m test --pgo'",
+        "PY_CFLAGS": "-fno-strict-overflow -Wsign-compare -Wunreachable-code -DNDEBUG -g -O3 -Wall -O3 -fPIC",
+        "PY_CFLAGS_NODIST": "-flto=thin -g -fno-pie -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-instr-use=/build/Python-3.12.12/code.profclangd -I./Include/internal",
+        "Py_ENABLE_SHARED": 1,
+        "LDFLAGS": "-Wl,--exclude-libs,ALL -LModules/_hacl",
+        "CC": "cc -pthread"
+      }
+    },
+    "uv3123": {
+      "version": "3.12.3 (main, Apr 15 2024, 18:25:56) [Clang 17.0.6 ]",
+      "executable": "/opt/uv-python/cpython-3.12.3-linux-x86_64-gnu/bin/python3.12",
+      "implementation": "CPython",
+      "compiler": "Clang 17.0.6 ",
+      "sysconfig": {
+        "CONFIG_ARGS": "'--build=x86_64-unknown-linux-gnu' '--host=x86_64-unknown-linux-gnu' '--prefix=/install' '--with-openssl=/tools/deps' '--with-system-expat' '--with-system-libmpdec' '--without-ensurepip' '--with-readline=editline' '--enable-shared' '--enable-optimizations' '--enable-bolt' '--with-lto' '--with-build-python=/tools/host/bin/python3.12' '--with-dbmliborder=bdb' 'build_alias=x86_64-unknown-linux-gnu' 'host_alias=x86_64-unknown-linux-gnu' 'CC=clang' 'CFLAGS= -fPIC ' 'LDFLAGS= -Wl,--exclude-libs,ALL -LModules/_hacl' 'CPPFLAGS= -fPIC '",
+        "PY_CFLAGS": "-fno-strict-overflow -Wsign-compare -Wunreachable-code -DNDEBUG -g -O3 -Wall -fPIC",
+        "PY_CFLAGS_NODIST": "-flto=thin -g -fno-pie -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-instr-use=code.profclangd -I./Include/internal",
+        "Py_ENABLE_SHARED": 1,
+        "LDFLAGS": "-Wl,--exclude-libs,ALL -LModules/_hacl",
+        "CC": "cc -pthread"
+      }
+    }
+  },
+  "host": {
+    "cpu_count": 176,
+    "cgroup_cpu_max": "2000000 100000",
+    "cpu_model": "Intel(R) Xeon(R) Platinum 8458P",
+    "cpu_mhz_mean": 2700.000005681818,
+    "platform": "Linux-5.15.0-124-generic-x86_64-with-glibc2.35"
+  },
+  "ratios": {
+    "venv/distro": 1.0531914117195083,
+    "uv3123/distro": 1.6939837195908476
+  },
+  "kernel_ratios": {
+    "venv/distro": {
+      "block_tables": 0.9880477033660146,
+      "dict_churn": 1.0900771931375188,
+      "sort_tuples": 1.1253365050725213,
+      "kwargs_calls": 1.0590285188192585,
+      "int_arith": 1.0963288253288388,
+      "listcomp_sum": 0.9697902014725555
+    },
+    "uv3123/distro": {
+      "block_tables": 1.6591595979105664,
+      "dict_churn": 1.6201756161382677,
+      "sort_tuples": 1.489206005616575,
+      "kwargs_calls": 1.700271076762407,
+      "int_arith": 1.7687438478816162,
+      "listcomp_sum": 1.962760227408796
+    }
+  },
+  "judge": {
+    "num": "venv",
+    "den": "distro",
+    "ratio": 1.0531914117195083,
+    "max_range": 0.03507186516826799,
+    "verdict": "not_interpreter",
+    "thresholds": {
+      "interpreter": 1.4,
+      "both": 1.15,
+      "noise_range": 0.05
+    }
+  }
+}

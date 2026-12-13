@@ -1,0 +1,73 @@
+{
+  "run_id": "20261210T085551",
+  "config": {
+    "mode": "engine",
+    "out": "results/h800/m10_4_radix_host_engine_cpp.json",
+    "block_backend": "cpp",
+    "workloads": [
+      "many_small",
+      "many_small_big"
+    ],
+    "policies": [
+      "fcfs",
+      "cache"
+    ],
+    "reps": 2,
+    "shapes": [
+      "unique",
+      "chat",
+      "fine"
+    ],
+    "num_blocks": 20964
+  },
+  "environment": {
+    "git_commit": "a9cd3f1c6d1abe128aa9468f7aac58a6dc8a8951",
+    "git_dirty": false,
+    "python": "3.12.12",
+    "torch": "2.9.1+cu128",
+    "cuda": "12.8",
+    "flashinfer": "0.6.7.post3",
+    "driver": "595.71.05",
+    "cpu": "Intel(R) Xeon(R) Platinum 8458P",
+    "uv_lock_sha256": "21b2d9e45ec4bd1a298d660d4fe2155fe2241ed10ea4e5ea16792d66ac4c43c4",
+    "cxx": "g++ (Ubuntu 11.4.0-1ubuntu1~22.04) 11.4.0",
+    "nvcc": "Build cuda_12.8.r12.8/compiler.35583870_0",
+    "image_id": "miniserve-h800-cuda12.9",
+    "instance": "D",
+    "python_env_sha256": "4626a00c290eaf3d37b64241bb0e1344b39161aec76c94862a44e85f43e5c88f",
+    "python_env_ref": "miniserve uv.lock:21b2d9e45ec4bd1a",
+    "gate": "pass",
+    "open_files_limit": 65536,
+    "python_build": {
+      "version": "3.12.12 (main, Jan 27 2026, 23:58:14) [Clang 21.1.4 ]",
+      "executable": "/opt/venv/bin/python",
+      "implementation": "CPython",
+      "compiler": "Clang 21.1.4 ",
+      "sysconfig": {
+        "CONFIG_ARGS": "'--build=x86_64-unknown-linux-gnu' '--host=x86_64-unknown-linux-gnu' '--prefix=/install' '--with-openssl=/tools/deps' '--with-system-expat' '--with-system-libmpdec' '--without-ensurepip' '--with-readline=editline' '--enable-static-libpython-for-interpreter' '--enable-shared' '--enable-optimizations' '--enable-bolt' '--with-lto' '--with-build-python=/tools/host/bin/python3.12' '--with-dbmliborder=bdb' 'build_alias=x86_64-unknown-linux-gnu' 'host_alias=x86_64-unknown-linux-gnu' 'PKG_CONFIG=pkg-config --static' 'PKG_CONFIG_PATH=/tools/deps/share/pkgconfig:/tools/deps/lib/pkgconfig' 'CC=clang' 'CFLAGS=-O3 -fPIC ' 'LDFLAGS= -Wl,--exclude-libs,ALL -LModules/_hacl' 'CPPFLAGS=-O3 -fPIC ' 'PROFILE_TASK=-m test --pgo'",
+        "PY_CFLAGS": "-fno-strict-overflow -Wsign-compare -Wunreachable-code -DNDEBUG -g -O3 -Wall -O3 -fPIC",
+        "PY_CFLAGS_NODIST": "-flto=thin -g -fno-pie -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-instr-use=/build/Python-3.12.12/code.profclangd -I./Include/internal",
+        "Py_ENABLE_SHARED": 1,
+        "LDFLAGS": "-Wl,--exclude-libs,ALL -LModules/_hacl",
+        "CC": "cc -pthread"
+      }
+    },
+    "host": {
+      "cpu_count": 176,
+      "cgroup_cpu_max": "2000000 100000",
+      "cpu_model": "Intel(R) Xeon(R) Platinum 8458P",
+      "cpu_mhz_mean": 2699.9999829545454,
+      "platform": "Linux-5.15.0-124-generic-x86_64-with-glibc2.35"
+    }
+  },
+  "preflight": {
+    "skipped": "host-side timings: no GPU preflight and no GPU clock sampling"
+  },
+  "warmup": {
+    "runs": 1,
+    "note": "per workload and policy, one untimed run of the same workload with another seed before the timed reps; the tree is cleared before every rep"
+  },
+  "gpu_during_runs": {
+    "skipped": "host-side timings: no GPU preflight and no GPU clock sampling"
+  }
+}

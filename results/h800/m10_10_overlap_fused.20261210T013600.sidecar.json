@@ -1,0 +1,566 @@
+{
+  "run_id": "20261210T013600",
+  "config": {
+    "max_running": 32,
+    "max_prefill_tokens": 8192,
+    "attention": "paged",
+    "kv_pool_tokens": 32768,
+    "seed": 0,
+    "disable_radix": false,
+    "chunked_prefill_size": null,
+    "schedule_policy": "fcfs",
+    "disable_overlap": false,
+    "disable_cuda_graph": false,
+    "cuda_graph_max_bs": 32,
+    "attn_workspace_mb": null,
+    "block_backend": null,
+    "fused_ops": true,
+    "spec_draft": null,
+    "spec_gamma": 4,
+    "model": "0.6B",
+    "workload": "unique",
+    "trace": null,
+    "agents": 4,
+    "gap_scale": 1.0,
+    "trajectories": null,
+    "warmup_trajectories": null,
+    "max_context": null,
+    "groups": 128,
+    "per_group": 1,
+    "prefix_len": 480,
+    "suffix_len": 32,
+    "output_len": 256,
+    "num_long": 8,
+    "long_len": 3072,
+    "long_output_len": 16,
+    "short_len": 256,
+    "long_fraction": 0.25,
+    "short_output_len": 32,
+    "arrival_rate": 0.0,
+    "workload_seed": 0,
+    "ablate": "overlap",
+    "rounds": 5,
+    "arms": null,
+    "warmup_min_s": 30.0,
+    "warmup_max_s": 1800.0,
+    "out": "m10_10_overlap_fused",
+    "allow_dirty": false,
+    "results_dir": "results/h800",
+    "profile_window": null,
+    "nvtx_detail": false,
+    "step_kv_log": null,
+    "engine": {
+      "max_running": 32,
+      "max_prefill_tokens": 8192,
+      "attention": "paged",
+      "kv_pool_tokens": 32768,
+      "seed": 0,
+      "radix": true,
+      "chunked_prefill_size": null,
+      "cuda_graph": true,
+      "overlap": true,
+      "schedule_policy": "fcfs",
+      "cuda_graph_max_bs": 32,
+      "block_backend": null,
+      "attn_workspace_mb": null,
+      "fused_ops": true
+    },
+    "kv_profile": {
+      "profile_tokens": 8192,
+      "peak_activation_bytes": 297991680,
+      "free_bytes": 82950946816,
+      "total_bytes": 85019590656,
+      "block_bytes": 1835008,
+      "max_blocks": 40538,
+      "num_blocks": 2048,
+      "graph_buckets": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "graph_bytes": 86254080,
+      "graph_capture_s": 0.18
+    }
+  },
+  "environment": {
+    "git_commit": "a9cd3f1c6d1abe128aa9468f7aac58a6dc8a8951",
+    "git_dirty": false,
+    "python": "3.12.12",
+    "torch": "2.9.1+cu128",
+    "cuda": "12.8",
+    "flashinfer": "0.6.7.post3",
+    "driver": "595.71.05",
+    "cpu": "Intel(R) Xeon(R) Platinum 8458P",
+    "uv_lock_sha256": "21b2d9e45ec4bd1a298d660d4fe2155fe2241ed10ea4e5ea16792d66ac4c43c4",
+    "cxx": "g++ (Ubuntu 11.4.0-1ubuntu1~22.04) 11.4.0",
+    "nvcc": "Build cuda_12.8.r12.8/compiler.35583870_0",
+    "image_id": "miniserve-h800-cuda12.9",
+    "instance": "D",
+    "python_env_sha256": "4626a00c290eaf3d37b64241bb0e1344b39161aec76c94862a44e85f43e5c88f",
+    "python_env_ref": "miniserve uv.lock:21b2d9e45ec4bd1a",
+    "gate": "pass",
+    "open_files_limit": 65536
+  },
+  "preflight": {
+    "idle_gpu": {
+      "t": 814074.272471698,
+      "name": "NVIDIA H800 PCIe",
+      "sm_mhz": 345,
+      "mem_mhz": 1593,
+      "temp_c": 51,
+      "power_w": 54.46,
+      "power_limit_w": 350.0,
+      "reasons": "0x0000000000000001",
+      "util": 0,
+      "mem_used_mib": 0,
+      "mem_util": 0
+    },
+    "idle_power_limit_w": [
+      350.0,
+      350.0,
+      350.0,
+      350.0,
+      350.0,
+      350.0
+    ],
+    "power_max_limit_w": 350.0,
+    "host": null
+  },
+  "warmup": {
+    "seconds": 34.0,
+    "runs": 8,
+    "settled_by": "window",
+    "gpu": {
+      "num_samples": 77,
+      "sm_mhz": {
+        "min": 1530,
+        "max": 1755,
+        "mean": 1743.12
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 51,
+        "max": 75,
+        "mean": 68.22
+      },
+      "power_w": {
+        "min": 112.27,
+        "max": 278.53,
+        "mean": 251.17
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 0,
+        "max": 66,
+        "mean": 51.96
+      }
+    }
+  },
+  "gpu_during_runs": [
+    {
+      "run": 0,
+      "arm": "overlap_on",
+      "num_samples": 9,
+      "sm_mhz": {
+        "min": 1560,
+        "max": 1755,
+        "mean": 1723.33
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 71,
+        "max": 76,
+        "mean": 73.11
+      },
+      "power_w": {
+        "min": 229.44,
+        "max": 282.4,
+        "mean": 261.68
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 10,
+        "max": 65,
+        "mean": 52.11
+      }
+    },
+    {
+      "run": 1,
+      "arm": "overlap_off",
+      "num_samples": 11,
+      "sm_mhz": {
+        "min": 1665,
+        "max": 1755,
+        "mean": 1735.91
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 72,
+        "max": 75,
+        "mean": 73.18
+      },
+      "power_w": {
+        "min": 234.4,
+        "max": 261.53,
+        "mean": 251.25
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 0,
+        "max": 58,
+        "mean": 42.09
+      }
+    },
+    {
+      "run": 2,
+      "arm": "overlap_off",
+      "num_samples": 10,
+      "sm_mhz": {
+        "min": 1755,
+        "max": 1755,
+        "mean": 1755.0
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 72,
+        "max": 74,
+        "mean": 73.3
+      },
+      "power_w": {
+        "min": 235.27,
+        "max": 260.98,
+        "mean": 252.05
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 18,
+        "max": 58,
+        "mean": 49.2
+      }
+    },
+    {
+      "run": 3,
+      "arm": "overlap_on",
+      "num_samples": 9,
+      "sm_mhz": {
+        "min": 1635,
+        "max": 1755,
+        "mean": 1738.33
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 72,
+        "max": 75,
+        "mean": 74.22
+      },
+      "power_w": {
+        "min": 237.02,
+        "max": 276.76,
+        "mean": 265.94
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 26,
+        "max": 66,
+        "mean": 57.44
+      }
+    },
+    {
+      "run": 4,
+      "arm": "overlap_on",
+      "num_samples": 9,
+      "sm_mhz": {
+        "min": 1545,
+        "max": 1755,
+        "mean": 1728.33
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 73,
+        "max": 77,
+        "mean": 75.33
+      },
+      "power_w": {
+        "min": 250.53,
+        "max": 281.48,
+        "mean": 268.34
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 18,
+        "max": 66,
+        "mean": 57.67
+      }
+    },
+    {
+      "run": 5,
+      "arm": "overlap_off",
+      "num_samples": 10,
+      "sm_mhz": {
+        "min": 1740,
+        "max": 1755,
+        "mean": 1749.0
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 74,
+        "max": 75,
+        "mean": 74.8
+      },
+      "power_w": {
+        "min": 238.49,
+        "max": 260.56,
+        "mean": 253.51
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 11,
+        "max": 57,
+        "mean": 49.7
+      }
+    },
+    {
+      "run": 6,
+      "arm": "overlap_off",
+      "num_samples": 10,
+      "sm_mhz": {
+        "min": 1740,
+        "max": 1755,
+        "mean": 1749.0
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 72,
+        "max": 75,
+        "mean": 74.0
+      },
+      "power_w": {
+        "min": 235.06,
+        "max": 260.75,
+        "mean": 250.3
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 0,
+        "max": 57,
+        "mean": 45.9
+      }
+    },
+    {
+      "run": 7,
+      "arm": "overlap_on",
+      "num_samples": 9,
+      "sm_mhz": {
+        "min": 1485,
+        "max": 1755,
+        "mean": 1721.67
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 73,
+        "max": 77,
+        "mean": 75.33
+      },
+      "power_w": {
+        "min": 234.76,
+        "max": 278.13,
+        "mean": 265.21
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 18,
+        "max": 66,
+        "mean": 58.11
+      }
+    },
+    {
+      "run": 8,
+      "arm": "overlap_on",
+      "num_samples": 9,
+      "sm_mhz": {
+        "min": 1695,
+        "max": 1755,
+        "mean": 1745.0
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 74,
+        "max": 77,
+        "mean": 76.11
+      },
+      "power_w": {
+        "min": 251.88,
+        "max": 278.77,
+        "mean": 269.63
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 18,
+        "max": 66,
+        "mean": 56.56
+      }
+    },
+    {
+      "run": 9,
+      "arm": "overlap_off",
+      "num_samples": 10,
+      "sm_mhz": {
+        "min": 1740,
+        "max": 1755,
+        "mean": 1749.0
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 74,
+        "max": 76,
+        "mean": 75.2
+      },
+      "power_w": {
+        "min": 236.67,
+        "max": 259.88,
+        "mean": 252.41
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 14,
+        "max": 56,
+        "mean": 48.7
+      }
+    }
+  ]
+}
