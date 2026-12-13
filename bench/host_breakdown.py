@@ -91,7 +91,8 @@ def build(batch: int, ctx: int, radix: bool, pool_tokens: int, backend: str):
     return alloc, kv, sched, reqs
 
 
-def run(batch: int, ctx: int, steps: int, radix: bool, device: torch.device, backend: str) -> dict:
+def run(batch: int, ctx: int, steps: int, radix: bool, device: torch.device, backend: str,
+        workspace_mb: int = 128) -> dict:
     pool_tokens = (batch * (ctx + steps + 64) // BLOCK_SIZE + batch + 16) * BLOCK_SIZE
     alloc, kv, sched, reqs = build(batch, ctx, radix, pool_tokens, backend)
     t = Timer()
@@ -103,7 +104,7 @@ def run(batch: int, ctx: int, steps: int, radix: bool, device: torch.device, bac
     # A real FlashInfer decode wrapper in CUDA-graph mode on static buffers, as in cuda_graph.py.
     wrapper = plan_args = None
     if device.type == "cuda":
-        workspace = torch.empty(128 * 1024 * 1024, dtype=torch.uint8, device=device)
+        workspace = torch.empty(workspace_mb * 1024 * 1024, dtype=torch.uint8, device=device)
         indptr_buf = torch.empty(batch + 1, dtype=torch.int32, device=device)
         indices_buf = torch.empty(pool_tokens // BLOCK_SIZE + 1, dtype=torch.int32, device=device)
         last_buf = torch.empty(batch, dtype=torch.int32, device=device)
@@ -262,6 +263,9 @@ def main() -> None:
     ap.add_argument("--ctx", type=int, default=1141)
     ap.add_argument("--steps", type=int, default=200)
     ap.add_argument("--no-radix", action="store_true")
+    ap.add_argument("--attn-workspace-mb", type=int, default=128,
+                    help="FlashInfer's scratch buffer in MiB (the engine's default, 128, is too small to plan "
+                         "1,024 rows of 84 blocks: that needs 144 MiB for one of its arrays alone)")
     ap.add_argument("--block-backend", choices=("python", "cpp"), default="python")
     ap.add_argument("--micro", action="store_true", help="only run the block allocator microbenchmark")
     ap.add_argument("--json", type=str, default="")
@@ -271,7 +275,7 @@ def main() -> None:
     run_id = time.strftime("%Y%m%dT%H%M%S")
     env = host_environment(gpu=device.type == "cuda") if args.json else None
     print(f"device={device}  torch={torch.__version__}  ctx={args.ctx}  steps={args.steps}  "
-          f"radix={not args.no_radix}  backend={args.block_backend}")
+          f"radix={not args.no_radix}  backend={args.block_backend}  workspace={args.attn_workspace_mb} MiB")
     if args.micro:
         micro(args.block_backend, args.json)
         if args.json:
@@ -281,7 +285,7 @@ def main() -> None:
         return
     results = {}
     for batch in args.batches:
-        r = run(batch, args.ctx, args.steps, not args.no_radix, device, args.block_backend)
+        r = run(batch, args.ctx, args.steps, not args.no_radix, device, args.block_backend, args.attn_workspace_mb)
         results[batch] = r
         total = sum(v for k, v in r.items() if k != "blocks_per_request")
         print(f"\n--- batch {batch}  ({r['blocks_per_request']} blocks/request) ---")

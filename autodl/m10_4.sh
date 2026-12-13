@@ -30,9 +30,9 @@
 # (tests/test_engine.py) on both bookkeeping backends; if either fails, nothing is measured and the
 # script exits non-zero. Every file written to $RESULTS starts with m10_4_ (the chain's stage
 # prefix); bench.host_breakdown and bench.radix_host write a sidecar next to each JSON.
-# REHEARSAL=1: no anchor; blocks at cap 256 only with 64 requests, host at batch 32 with 20 steps
-# and the scan at its default size only, evict with 64 groups; one round; no bench.radix_host
-# engine runs. DRY=1 prints the commands instead of running them (autodl/m10_lib.sh).
+# REHEARSAL=1: no anchor; blocks at cap 256 only with 64 requests, host at batches 32 and 1,024
+# with 20 steps and the scan at its default size only, evict with 64 groups; one round; no
+# bench.radix_host engine runs. DRY=1 prints the commands instead of running them (autodl/m10_lib.sh).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=autodl/m10_lib.sh
@@ -43,8 +43,11 @@ for p in $PARTS; do case $p in blocks|host|evict) ;; *) echo "unknown part $p (b
 LOG=$LOGS/m10_4_$(date +%Y%m%dT%H%M%S).log
 exec > >(tee -a "$LOG") 2>&1
 
+# FlashInfer's scratch buffer for the host breakdown: planning 1,024 rows of 84 blocks overflows the
+# engine's default of 128 MiB (one array alone needs 144 MiB); every batch size uses the same buffer.
+HOST_WS_MB=${HOST_WS_MB:-512}
 if [ -n "$REHEARSAL" ]; then
-  CAPS=(256) ROUNDS=1 BATCHES=(32) STEPS=(--steps 20) BIG_SCAN="" ENGINE_RUNS=""
+  CAPS=(256) ROUNDS=1 BATCHES=(32 1024) STEPS=(--steps 20) BIG_SCAN="" ENGINE_RUNS=""
 else
   CAPS=(256 512 1024) BATCHES=(248 512 1024) STEPS=() BIG_SCAN=1 ENGINE_RUNS=1
 fi
@@ -87,7 +90,7 @@ fi
 if part host; then
   for b in python cpp; do
     step "host path, $b" ms python -m bench.host_breakdown --batches "${BATCHES[@]}" "${STEPS[@]}" --block-backend "$b" \
-      --json "$RESULTS/m10_4_host_breakdown_$b.json"
+      --attn-workspace-mb "$HOST_WS_MB" --json "$RESULTS/m10_4_host_breakdown_$b.json"
   done
   for b in python cpp cpp-walk; do
     step "prefix tree scan, default size, $b" ms python -m bench.radix_host scale --block-backend "$b" \
