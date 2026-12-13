@@ -101,12 +101,13 @@ for w in $WORKLOADS; do
         if [ "$side" = ours ]; then
           step "$w, cap $cap, round $r: this engine" ms python -m bench.offline --model 0.6B --max-running "$cap" \
             --kv-pool-tokens "$POOL6" --chunked-prefill-size 8192 --cuda-graph-max-bs "$gbs" \
-            --warmup-min-s "$WARMUP_MIN_S" --rounds "$INNER_ROUNDS" --ablate fused_ops --results-dir "$RESULTS" \
+            --warmup-min-s "$WARMUP_MIN_S" --warmup-max-s "$WARMUP_MAX_S" --rounds "$INNER_ROUNDS" --ablate fused_ops \
+            --results-dir "$RESULTS" \
             "${W[@]}" --out "$out"
         else
           step "$w, cap $cap, round $r: mini-sglang" bp run --workload "$wl" --out "$out" --rounds "$INNER_ROUNDS" \
             --kv-pool-tokens "$POOL6" --max-running "$cap" --cuda-graph-max-bs "$gbs" \
-            --warmup-min-s "$WARMUP_MIN_S" --results-dir "$RESULTS" "${clear[@]}"
+            --warmup-min-s "$WARMUP_MIN_S" --warmup-max-s "$WARMUP_MAX_S" --results-dir "$RESULTS" "${clear[@]}"
         fi
       done
     done

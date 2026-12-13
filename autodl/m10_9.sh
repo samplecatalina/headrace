@@ -12,8 +12,8 @@
 #              1024), graphs off first at even ones (caps 2, 8, 32, 128, 512). 44 processes. Both
 #              graph states of a model write one file, m10_9_sweep_06b / m10_9_sweep_8b: a row's
 #              cuda_graph and overlap columns name its cell, its requests column (4n) its cap, and
-#              its run id the process. The 8B model with a 512 MiB attention workspace and a
-#              warm-up of up to 300 s.
+#              its run id the process. The 8B model with a 512 MiB attention workspace; every
+#              process warms up for at most WARMUP_MAX_S (autodl/m10_lib.sh).
 #   timelines  nsys timelines (CUDA, NVTX and OS runtime calls, the measured range only) of
 #              Qwen3-0.6B at cap 1024 with overlap on: graphs to 1024, and graphs off; one process
 #              each, 4,096 prompts of PREFIX9_06B_1024 + 32 tokens, 256 out, pool POOL9_06B
@@ -73,7 +73,7 @@ fi
 tag_of() { case $1 in 0.6B) echo 06B;; 8B) echo 8B;; esac; }   # the calibration's variable suffix
 extra_of() {  # extra_of MODEL: the model's own flags, into EXTRA
   case $1 in
-    8B) EXTRA=(--attn-workspace-mb 512 --warmup-max-s 300);;
+    8B) EXTRA=(--attn-workspace-mb 512);;
     *) EXTRA=();;
   esac
 }
@@ -92,7 +92,8 @@ if part sweep; then
       i=$((i + 1)); prefix=PREFIX9_${tag}_$n
       W=(--model "$model" --workload unique --prefix-len "${!prefix}" --suffix-len 32 --output-len "$OUTPUT_LEN"
          --groups "$((4 * n))" --per-group 1 --max-running "$n" --kv-pool-tokens "${!pool}"
-         --ablate overlap --rounds "$ROUNDS" --warmup-min-s 30 --results-dir "$RESULTS" --out "m10_9_sweep_${tag,,}")
+         --ablate overlap --rounds "$ROUNDS" --warmup-min-s 30 --warmup-max-s "$WARMUP_MAX_S" --results-dir "$RESULTS"
+         --out "m10_9_sweep_${tag,,}")
       # Position i in the cap list: graphs on first when i is odd, graphs off first when it is even.
       for g in $(rotation "$i" graph_on graph_off); do
         graph_flags "$g" "$n"
@@ -106,7 +107,7 @@ if part timelines; then
   prefix=PREFIX9_06B_$TL_CAP
   T=(--model 0.6B --workload unique --prefix-len "${!prefix}" --suffix-len 32 --output-len "$OUTPUT_LEN"
      --groups "$((4 * TL_CAP))" --per-group 1 --max-running "$TL_CAP" --kv-pool-tokens "$POOL9_06B"
-     --ablate overlap --arms overlap_on --rounds 1 --results-dir "$PROF")
+     --ablate overlap --arms overlap_on --rounds 1 --warmup-max-s "$WARMUP_MAX_S" --results-dir "$PROF")
   for g in graph_on graph_off; do
     graph_flags "$g" "$TL_CAP"
     name=m10_9_06b_c${TL_CAP}_${g}

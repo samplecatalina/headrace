@@ -98,7 +98,7 @@ else
 fi
 
 # ---------------------------------------------------------------- shared pieces
-OURS=(--model 8B --kv-pool-tokens "$POOL" --rounds "$ROUNDS" --attn-workspace-mb 512 --warmup-min-s 30 --warmup-max-s 300 --results-dir "$RESULTS")
+OURS=(--model 8B --kv-pool-tokens "$POOL" --rounds "$ROUNDS" --attn-workspace-mb 512 --warmup-min-s 30 --warmup-max-s "$WARMUP_MAX_S" --results-dir "$RESULTS")
 TWO_MODEL=(--spec-draft 0.6B --disable-radix --disable-overlap --ablate spec --arms spec_g2 spec_g4 spec_g6 --fused-ops)
 # wl NAME: OURS_WL = this engine's workload arguments, DUMP_WL = the same workload for the dump
 # (random: the dump's defaults, 480 + 32 tokens, 128 out).
@@ -127,7 +127,8 @@ requests() {
 sg_run() {  # sg_run WORKLOAD_FILE ARM CAP OUT [more args]
   local wl=$1 arm=$2 n=$3 out=$4; shift 4
   in_env "$SG" env PYTHONPATH="$REPO" python -m bench.sglang_spec run --workload "$wl" --arm "$arm" --max-running "$n" \
-    --kv-pool-tokens "$POOL" --rounds "$ROUNDS" --warmup-min-s 30 --out "$out" --results-dir "$RESULTS" "$@"
+    --kv-pool-tokens "$POOL" --rounds "$ROUNDS" --warmup-min-s 30 --warmup-max-s "$WARMUP_MAX_S" --out "$out" \
+    --results-dir "$RESULTS" "$@"
 }
 # sg_free: sglang runs its scheduler and detokenizer in child processes; none may outlive a run, and
 # the memory must be back before the next one (stop_server: SIGTERM, then SIGKILL).

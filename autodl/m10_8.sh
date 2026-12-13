@@ -68,7 +68,7 @@ if [ -n "$REHEARSAL" ]; then CAP1S=$((8 * G1S)); else CAP1S=$CAP8_R1S; fi
 GRAPH1S=$((CAP1S < 512 ? CAP1S : 512))
 PREFILL3=$((L8 > 8192 ? L8 : 8192))
 
-C=(--model 0.6B --rounds "$ROUNDS" --warmup-min-s 30 --warmup-max-s 300 --kv-pool-tokens "$POOL8" --results-dir "$RESULTS")
+C=(--model 0.6B --rounds "$ROUNDS" --warmup-min-s 30 --warmup-max-s "$WARMUP_MAX_S" --kv-pool-tokens "$POOL8" --results-dir "$RESULTS")
 SHARED=(--workload shared --per-group 8 --prefix-len 1024 --suffix-len 64 --output-len 64)
 
 step "radix_burst: $G1 groups of 8 sharing a prefix, all at once, cap 1024" ms python -m bench.offline "${C[@]}" "${SHARED[@]}" \

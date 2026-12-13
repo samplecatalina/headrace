@@ -51,11 +51,11 @@ if [ -n "$REHEARSAL" ]; then
 fi
 POOL5="" POOL5_SELF=""
 
-BASE=(--model 8B --attn-workspace-mb 512 --warmup-min-s 30 --warmup-max-s 300)
+BASE=(--model 8B --attn-workspace-mb 512 --warmup-min-s 30 --warmup-max-s "$WARMUP_MAX_S")
 MEASURE=("${BASE[@]}" --rounds "$ROUNDS" --results-dir "$RESULTS")
 # The main part runs to 256 requests at gamma 6, whose verify graphs need a 1024 MiB workspace
 # (bench/m10_plan.py WS_8B_SPEC); its pool POOL5 is calibrated with it. The other parts keep 512.
-MAIN=(--model 8B --attn-workspace-mb 1024 --warmup-min-s 30 --warmup-max-s 300 --rounds "$ROUNDS" --results-dir "$RESULTS")
+MAIN=(--model 8B --attn-workspace-mb 1024 --warmup-min-s 30 --warmup-max-s "$WARMUP_MAX_S" --rounds "$ROUNDS" --results-dir "$RESULTS")
 # Built at gamma 6, the configuration the calibrated pool was probed with (the arms switch gamma
 # afterwards); the measured arms are the same either way.
 TWO_MODEL=(--spec-draft 0.6B --spec-gamma 6 --disable-radix --disable-overlap --ablate spec)

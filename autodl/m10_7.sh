@@ -79,7 +79,7 @@ else
 fi
 
 if part l40s_engine; then
-  C=(--workload policy --ablate policy --rounds "$ROUNDS" --warmup-min-s 30 --results-dir "$RESULTS")
+  C=(--workload policy --ablate policy --rounds "$ROUNDS" --warmup-min-s 30 --warmup-max-s "$WARMUP_MAX_S" --results-dir "$RESULTS")
   for pool in $LARGE_POOLS; do
     step "l40s_engine, large, pool $pool" ms python -m bench.offline "${C[@]}" --groups 64 --per-group 8 \
       --kv-pool-tokens "$pool" --out m10_7_policy_large
@@ -120,7 +120,7 @@ if part scaled; then
   tags=$RHOS7; [ -n "$REHEARSAL" ] && tags=R197
   W=(--workload policy --per-group 8 --prefix-len 512 --suffix-len 32 --short-output-len 32 --long-output-len 512
      --long-fraction 0.25 --max-running 1024 --cuda-graph-max-bs 512 --kv-pool-tokens "$POOL7" --ablate policy
-     --rounds "$ROUNDS" --warmup-min-s 30 --warmup-max-s 300 --results-dir "$RESULTS" --out m10_7_policy_scaled)
+     --rounds "$ROUNDS" --warmup-min-s 30 --warmup-max-s "$WARMUP_MAX_S" --results-dir "$RESULTS" --out m10_7_policy_scaled)
   for tag in $tags; do
     g=G7_$tag groups=${!g}
     [ -n "$REHEARSAL" ] && groups=$((groups / 16 > 0 ? groups / 16 : 1))

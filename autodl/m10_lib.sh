@@ -37,6 +37,13 @@ STORE=${STORE:-/root/autodl-fs/m10_results}   # before m9_lib.sh, which defaults
 # shellcheck source=autodl/m9_lib.sh
 source "$HERE/m9_lib.sh"
 STATE=${STATE:-$DATA/m10_state} QUARANTINE=${QUARANTINE:-$DATA/m10_quarantine}
+# WARMUP_MAX_S: the longest warm-up of every measuring process (bench.offline, bench.blueprint,
+# bench.sglang_spec) in a piece. Warm-up ends as soon as the SM clock settles (bench/sidecar.py
+# warm_up), at the earliest by comparing a pass with the previous pass of the same arm, so a
+# process that alternates k arms needs at least k + 1 passes; at the largest caps one pass takes
+# minutes (8B, cap 256, two-model: 85 s, three arms), and a fixed 90 or 300 s ended warm-ups that
+# had not had the chance to settle. A longer limit costs nothing where the clock settles early.
+WARMUP_MAX_S=${WARMUP_MAX_S:-1800}
 mkdir -p "$STATE" "$QUARANTINE"
 if [ -n "$REHEARSAL" ] && [ -z "$DRY" ]; then
   # A rehearsal always runs on the example calibration: it comes before the calibration stage, and

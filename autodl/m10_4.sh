@@ -77,7 +77,7 @@ if part blocks; then
     pool=POOL4_$c prefix=PREFIX4_$c
     requests=$((2 * c)); [ -n "$REHEARSAL" ] && requests=64
     B=(--workload unique --prefix-len "${!prefix}" --suffix-len 32 --output-len 256 --groups "$requests" --per-group 1
-       --max-running "$c" --cuda-graph-max-bs "$((c < 512 ? c : 512))" --kv-pool-tokens "${!pool}" --rounds 2 --warmup-min-s 30 --warmup-max-s 300
+       --max-running "$c" --cuda-graph-max-bs "$((c < 512 ? c : 512))" --kv-pool-tokens "${!pool}" --rounds 2 --warmup-min-s 30 --warmup-max-s "$WARMUP_MAX_S"
        --results-dir "$RESULTS" --out "m10_4_block_backend_$c")
     for r in $(seq 1 "$ROUNDS"); do
       for b in $(rotation "$r" python cpp); do
@@ -112,7 +112,7 @@ if part evict; then
   groups=$GROUPS4_EVICT; [ -n "$REHEARSAL" ] && groups=64
   W=(--workload shared --groups "$groups" --per-group 4 --prefix-len 512 --suffix-len 32 --output-len 32
      --schedule-policy cache --max-running 256 --cuda-graph-max-bs 256 --kv-pool-tokens "$POOL4_EVICT"
-     --rounds 2 --warmup-min-s 30 --warmup-max-s 300 --results-dir "$RESULTS" --out m10_4_radix)
+     --rounds 2 --warmup-min-s 30 --warmup-max-s "$WARMUP_MAX_S" --results-dir "$RESULTS" --out m10_4_radix)
   for r in $(seq 1 "$ROUNDS"); do
     for b in $(rotation "$r" python cpp); do step "evict, round $r, $b" ms python -m bench.offline "${W[@]}" --block-backend "$b"; done
   done

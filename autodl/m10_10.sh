@@ -86,14 +86,15 @@ fi
 # extra_of MODEL: the model's own flags, into EXTRA.
 extra_of() {
   case $1 in
-    8B) EXTRA=(--attn-workspace-mb 512 --warmup-max-s 300);;
+    8B) EXTRA=(--attn-workspace-mb 512);;
     *) EXTRA=();;
   esac
 }
 NS=("$NSYS" profile -t "cuda,nvtx" --cuda-graph-trace=node --cuda-memory-usage=false)
 
 if part engine; then
-  C=(--workload unique --prefix-len 480 --suffix-len 32 --output-len "$OUTPUT_LEN" --rounds "$ROUNDS" --warmup-min-s 30 --results-dir "$RESULTS")
+  C=(--workload unique --prefix-len 480 --suffix-len 32 --output-len "$OUTPUT_LEN" --rounds "$ROUNDS" --warmup-min-s 30
+     --warmup-max-s "$WARMUP_MAX_S" --results-dir "$RESULTS")
   for model in $MODELS; do
     extra_of "$model"
     for n in $CAPS; do
@@ -112,7 +113,8 @@ fi
 if part timelines; then
   NR=(--capture-range=nvtx --nvtx-capture=measure --capture-range-end=stop)
   D8=(--workload unique --groups 8 --per-group 1 --prefix-len 480 --suffix-len 32 --output-len "$OUTPUT_LEN" --rounds 1
-      --max-running 8 --cuda-graph-max-bs 8 --kv-pool-tokens 65536 --results-dir "$PROF" --ablate fused_ops)
+      --max-running 8 --cuda-graph-max-bs 8 --kv-pool-tokens 65536 --warmup-max-s "$WARMUP_MAX_S" --results-dir "$PROF"
+      --ablate fused_ops)
   for model in $MODELS; do
     extra_of "$model"
     for arm in fused_off fused_on; do
@@ -133,7 +135,7 @@ if part sglang; then
     step "timeline: sglang, $model decode at batch 8" in_env "$SG_ENV" env PYTHONPATH="$REPO" "${NS[@]}" \
       -o "$PROF/m10_10_sglang_${model}_decode8_nodes" -f true \
       python -m bench.sglang_spec run --workload "$wl" --arm plain --max-running 8 --kv-pool-tokens 65536 \
-      --rounds 1 --out "m10_10_sglang_${model}_decode8_nodes_rows" --results-dir "$PROF"
+      --rounds 1 --warmup-max-s "$WARMUP_MAX_S" --out "m10_10_sglang_${model}_decode8_nodes_rows" --results-dir "$PROF"
     gpu_idle
   done
 fi

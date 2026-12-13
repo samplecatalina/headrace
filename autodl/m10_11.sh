@@ -83,7 +83,7 @@ fi
 if part a2; then
   A2=(--model 0.6B --workload policy --groups "$A2_GROUPS" --per-group 8 --rounds 1 --kv-pool-tokens "$A2_POOL"
       --max-running 64 --cuda-graph-max-bs 64 --chunked-prefill-size 2048 --max-prefill-tokens 8192
-      --warmup-min-s "$WARMUP_S" --results-dir "$PROF")
+      --warmup-min-s "$WARMUP_S" --warmup-max-s "$WARMUP_MAX_S" --results-dir "$PROF")
   for pol in cache fcfs; do
     rep=$PROF/m10_11_stepkv_$pol
     step "a2: step KV log under nsys, policy $pol, pool $A2_POOL, $A2_GROUPS groups" ms nsys profile -t cuda,nvtx \
