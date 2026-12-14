@@ -30,8 +30,8 @@
 #                (bench/m10_plan.py).
 #
 # Two more parts, run by autodl/m10_retest.sh in a later boot (each alone):
-#   extra        the scaled workload at the loads added later (RHOS7_EXTRA: 0.60, tag R060), the same
-#                settings and three arms -> m10_7_policy_extra
+#   extra        the scaled workload at the loads added later (RHOS7_EXTRA: 0.60 and 0.80, tags R060
+#                R080), one process per load, the same settings and three arms -> m10_7_policy_extra
 #   stepkv       the scaled workload at load 1.10 (R110), one process per policy (cache, fcfs), one
 #                round, under nsys (CUDA and NVTX, graphs as single launches, the measured range only),
 #                with bench.offline --step-kv-log; bench.nsys_window --per-step then writes every

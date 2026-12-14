@@ -209,7 +209,7 @@ retest() {
   local data=$TMP/dry-retest bad=0 s
   RETEST_OUT=$TMP/retest.out
   DRY=1 DATA=$data GRACE_S=0 bash autodl/m10_retest.sh > "$RETEST_OUT" 2>&1 || { tail -20 "$RETEST_OUT"; return 1; }
-  for s in check probe anchors rehearsal m10_1 retest_2 retest_12 round_12 timeline_6 cache_6 extra_7 stepkv_7; do
+  for s in check probe anchors rehearsal m10_1 retest_2 retest_12 retest_6 round_12 timeline_6 cache_6 extra_7 stepkv_7 timeline_2; do
     [ -f "$data/m10_retest_state/$s.DONE" ] || { echo "  stage $s not done"; bad=1; }
   done
   [ ! -e "$data/m10_state" ] || { echo "  the retest wrote into M10's own state directory"; bad=1; }
@@ -222,15 +222,22 @@ retest() {
   expect 20 'bench\.serving .*m10_2_retest_serving' || bad=1
   expect 1 'sglang_spec run .*--arm plain --max-running 32 .*--rounds 5 .*--out m10_12_retest_mtbench_sglang' || bad=1
   expect 1 'sglang_spec run .*--arm eagle3 --max-running 32 .*--rounds 5 .*--out m10_12_retest_tree .*--eagle-head tengyunw --tree 5,8,32' || bad=1
+  expect 1 'sglang_spec run .*--arm eagle3 --max-running 32 .*--rounds 5 .*--out m10_12_retest_mtbench_sglang .*--results-dir [^ ]+$' || bad=1
+  expect 1 'bench\.offline --model 8B .*--rounds 5 .*--workload mtbench .*--max-running 32 .*--arms spec_g2 spec_g4 spec_g6 --fused-ops --out m10_12_retest_mtbench_ours_fused$' || bad=1
+  expect 2 'sglang_spec run .*--arm (standalone|eagle3_auto) --max-running 64 .*--rounds 5 .*--out m10_12_retest_random_sglang' || bad=1
+  expect 5 'bench\.offline --model 0\.6B --max-running 1024 .*--ablate fused_ops .*--out m10_6_retest_bp_unique_c1024$' || bad=1
+  expect 5 'bench\.blueprint run .*--out m10_6_retest_bp_unique_c1024 .*--max-running 1024 ' || bad=1
+  expect 2 'bench\.blueprint table --out m10_6_retest_bp_unique_c1024 --arm fused_(on|off)' || bad=1
+  expect 2 'nsys profile .*--cuda-graph-trace=node .*m10_2_decode256_8b_fused_(off|on) .*bench\.offline --model 8B .*--groups 256 .*--attn-workspace-mb 512 .*--arms fused_(off|on)' || bad=1
   expect 1 'nsys profile .*--capture-range=nvtx .*m10_12_round_ours_g4_c64 .*bench\.offline --model 8B .*--max-running 64 .*--arms spec_g4 --fused-ops' || bad=1
   expect 1 'nsys profile .*m10_12_round_sglang_standalone_c64 .*sglang_spec run .*--arm standalone --max-running 64 .*--rounds 1' || bad=1
   expect 2 'nsys profile .*--capture-range=nvtx .*m10_6_bp_timeline_unique_c(256|1024) .*bench\.blueprint run .*--rounds 1' || bad=1
   expect 2 'nsys profile .*--capture-range=nvtx .*m10_6_ours_timeline_unique_c(256|1024) .*bench\.offline --model 0\.6B .*--arms fused_on' || bad=1
   expect 10 'bench\.blueprint run .*--out m10_6_bp_cache_unique_c(256|1024)_clear .*--rounds 3 .*--clear-cache-each-run$' || bad=1
   expect 10 'bench\.blueprint run .*--out m10_6_bp_cache_unique_c(256|1024)_keep .*--rounds 3 .*--results-dir [^ ]+$' || bad=1
-  expect 1 'bench\.offline .*--ablate policy --rounds 5 .*--out m10_7_policy_extra --groups [0-9]+$' || bad=1
+  expect 2 'bench\.offline .*--ablate policy --rounds 5 .*--out m10_7_policy_extra --groups [0-9]+$' || bad=1
   expect 2 'nsys profile .*--capture-range=nvtx .*m10_7_stepkv_scaled_(cache|fcfs) .*--rounds 1 --schedule-policy (cache|fcfs) --step-kv-log' || bad=1
-  expect 0 'cuda-graph-trace=node' || bad=1
+  expect 2 'cuda-graph-trace=node' || bad=1   # only the 8B decode timelines
   [ $bad = 0 ] && echo "  every stage done in its own state directory; $(grep -c '^DRY: ' "$RETEST_OUT") command(s), as designed"
   return $bad
 }

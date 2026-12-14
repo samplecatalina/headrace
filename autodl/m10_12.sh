@@ -28,9 +28,13 @@
 # fails again is a failed step, and the rest go on.
 #
 # Two more parts, run by autodl/m10_retest.sh in a later boot and never with the three above:
-#   retest           the MT-Bench requests at cap 32: sglang plain, then sglang eagle3 with the
-#                    Tengyunw head in the tree (5,8,32) -- the tree part's pair whose two arms ran at
-#                    clocks too far apart to decide -> m10_12_retest_mtbench_sglang, m10_12_retest_tree
+#   retest           the pairs whose two arms ran at clocks too far apart to decide, each arm as the
+#                    sweeps and the tree part ran it. MT-Bench requests at cap 32: sglang plain, sglang
+#                    eagle3 with the Tengyunw head in the tree (5,8,32), sglang eagle3 in its chain
+#                    (4,1,5), this engine's two-model path on the fused operators (gamma 2 / 4 / 6) ->
+#                    m10_12_retest_mtbench_sglang, m10_12_retest_tree, m10_12_retest_mtbench_ours_fused;
+#                    then the random requests at cap 64: sglang standalone and eagle3_auto ->
+#                    m10_12_retest_random_sglang
 #   round_timelines  the random requests at cap 64: one timed run of this engine's two-model path at
 #                    gamma 4 on the fused operators and one of sglang standalone (the same proposal
 #                    length), each under nsys (CUDA and NVTX, graphs as single launches). This engine's
@@ -66,9 +70,9 @@ fi
 
 POOL=65536 SG=sglang-v0.5.10
 CAPS="1 2 4 8 16 32 64" TREE_CAPS="1 8 32" TREE_HEADS="tengyunw angelslim" TREE_SHAPES="4,1,5 3,4,8 5,8,32"
-RT_CAP=32 TL_CAP=64
+RT_CAP=32 RT_RANDOM_CAP=64 TL_CAP=64
 if [ -n "$REHEARSAL" ]; then
-  ROUNDS=1 CAPS=1 TREE_CAPS=1 TREE_HEADS=tengyunw TREE_SHAPES=4,1,5 RT_CAP=1 TL_CAP=1
+  ROUNDS=1 CAPS=1 TREE_CAPS=1 TREE_HEADS=tengyunw TREE_SHAPES=4,1,5 RT_CAP=1 RT_RANDOM_CAP=1 TL_CAP=1
 fi
 RUN_ID=$(date +%Y%m%dT%H%M%S)
 LOG=$LOGS/m10_12_$RUN_ID.log
@@ -210,13 +214,27 @@ fi
 if part retest; then
   wl mtbench
   if requests mtbench "$RT_CAP"; then
-    sg_cell "retest, cap $RT_CAP: sglang plain" sg_try "$WL" plain "$RT_CAP" m10_12_retest_mtbench_sglang
+    sg_cell "retest, mtbench, cap $RT_CAP: sglang plain" sg_try "$WL" plain "$RT_CAP" m10_12_retest_mtbench_sglang
     sg_free
-    sg_cell "retest, cap $RT_CAP: sglang eagle3, tengyunw head, shape 5,8,32" sg_try "$WL" eagle3 "$RT_CAP" m10_12_retest_tree \
-      --eagle-head tengyunw --tree 5,8,32
+    sg_cell "retest, mtbench, cap $RT_CAP: sglang eagle3, tengyunw head, shape 5,8,32" sg_try "$WL" eagle3 "$RT_CAP" \
+      m10_12_retest_tree --eagle-head tengyunw --tree 5,8,32
+    sg_free
+    sg_cell "retest, mtbench, cap $RT_CAP: sglang eagle3" sg_try "$WL" eagle3 "$RT_CAP" m10_12_retest_mtbench_sglang
     sg_free
   else
-    el "retest, cap $RT_CAP: no requests file, not run"; FAILED+=("retest requests")
+    el "retest, mtbench, cap $RT_CAP: no requests file, sglang not run"; FAILED+=("retest mtbench requests")
+  fi
+  cap "$RT_CAP"
+  step "retest, mtbench, cap $RT_CAP: this engine, two-model on the fused operators (gamma 2 / 4 / 6)" ms python -m bench.offline \
+    "${OURS[@]}" "${OURS_WL[@]}" "${CAP[@]}" "${TWO_MODEL[@]}" --out m10_12_retest_mtbench_ours_fused
+  wl random
+  if requests random "$RT_RANDOM_CAP"; then
+    for arm in standalone eagle3_auto; do
+      sg_cell "retest, random, cap $RT_RANDOM_CAP: sglang $arm" sg_try "$WL" "$arm" "$RT_RANDOM_CAP" m10_12_retest_random_sglang
+      sg_free
+    done
+  else
+    el "retest, random, cap $RT_RANDOM_CAP: no requests file, sglang not run"; FAILED+=("retest random requests")
   fi
 fi
 

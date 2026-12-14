@@ -495,15 +495,15 @@ def test_m10_7_groups():
     cal = calibration(p_full=[pf("0.6B", 1024, 8192, False, 512, 620000), pf("0.6B", 1024, 8192, True, 512, 1)])
     # POOL7 = floor16(0.99 x 620000 = 613800) = 613792; groups = round(rho x 613792 / (248 x 8 = 1984)):
     # 5.24 -> 1621.10, 3.93 -> 1215.83, 2.75 -> 850.77, 1.97 -> 609.46, 1.50 -> 464.06, 1.10 -> 340.31, 0.32 -> 99.00;
-    # the extra load 0.60 -> 185.62
+    # the extra loads 0.60 -> 185.62, 0.80 -> 247.50 (247.497)
     assert m10_plan.PIECES["m10_7"](cal) == {
         "POOL7": 613792, "RHOS7": "R524 R393 R275 R197 R150 R110 R032",
         "G7_R524": 1621, "G7_R393": 1216, "G7_R275": 851, "G7_R197": 609, "G7_R150": 464, "G7_R110": 340,
-        "G7_R032": 99, "RHOS7_EXTRA": "R060", "G7_R060": 186}
+        "G7_R032": 99, "RHOS7_EXTRA": "R060 R080", "G7_R060": 186, "G7_R080": 247}
     # a tiny pool: floor16(0.99 x 2000) = 1968; 1.50 -> 1.49 and 0.32 -> 0.32 still give one group
     tiny = m10_plan.PIECES["m10_7"](calibration(p_full=[pf("0.6B", 1024, 8192, False, 512, 2000)]))
     assert [tiny[f"G7_{t}"] for t in tiny["RHOS7"].split()] == [5, 4, 3, 2, 1, 1, 1]
-    assert tiny["G7_R060"] == 1
+    assert (tiny["G7_R060"], tiny["G7_R080"]) == (1, 1)
 
 
 def m10_8_calibration(prefill: dict[int, float], **capacities) -> dict:

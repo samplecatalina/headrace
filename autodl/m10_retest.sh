@@ -25,17 +25,24 @@
 #   then once each, in order of what a retest can change most:
 #     retest_2    autodl/m10_2.sh retest            8B fused / sglang at 256, 512, 1,024; 0.6B fused /
 #                                                   sglang-default at 1,024               m10_2_retest_*
-#     retest_12   autodl/m10_12.sh retest           the tree (5,8,32) and its plain denominator,
-#                                                   MT-Bench, cap 32                       m10_12_retest_*
+#     retest_12   autodl/m10_12.sh retest           MT-Bench cap 32: the tree (5,8,32) and its plain
+#                                                   denominator, eagle3 against this engine's two-model
+#                                                   path; random cap 64: eagle3_auto against standalone
+#                                                                                          m10_12_retest_*
+#     retest_6    autodl/m10_6.sh retest            unique at cap 1,024, this engine (both operator
+#                                                   paths) against mini-sglang             m10_6_retest_*
 #     round_12    autodl/m10_12.sh round_timelines  one speculative run each engine, cap 64, nsys
 #                                                                                          m10_12_round_*
 #     timeline_6  autodl/m10_6.sh bp_timelines      mini-sglang and this engine on unique, caps 256
 #                                                   and 1,024, nsys       m10_6_bp_timeline_*, m10_6_ours_timeline_*
 #     cache_6     autodl/m10_6.sh bp_cache          mini-sglang on unique with and without emptying
 #                                                   its prefix cache before each timed run  m10_6_bp_cache_*
-#     extra_7     autodl/m10_7.sh extra             the policy workload at load 0.60       m10_7_policy_extra*
+#     extra_7     autodl/m10_7.sh extra             the policy workload at loads 0.60 and 0.80
+#                                                                                          m10_7_policy_extra*
 #     stepkv_7    autodl/m10_7.sh stepkv            per-step timelines at load 1.10, cache and fcfs
 #                                                              m10_7_stepkv_scaled_*, m10_7_stepattn_scaled_*
+#     timeline_2  autodl/m10_2.sh timeline_8b       8B decode at batch 256, both operator paths, nsys
+#                                                                                          m10_2_decode256_8b_*
 # A failing stage moves only its own new files to quarantine, and the chain goes on. There is no
 # calibration stage: every group is sized from the calibration M10's groups were.
 # Then every completed stage's files, the logs, the markers and the quarantine go to the file
@@ -52,12 +59,14 @@ export STATE QUARANTINE MANIFEST PROBE_S=${PROBE_S:-300}
 # The measuring stages: name|timeout hours (three times the estimate, at least 2)|file prefixes|script and part.
 STAGES=(
   "retest_2|6|m10_2_retest_|m10_2.sh retest"
-  "retest_12|2|m10_12_retest_|m10_12.sh retest"
+  "retest_12|3|m10_12_retest_|m10_12.sh retest"
+  "retest_6|3|m10_6_retest_|m10_6.sh retest"
   "round_12|2|m10_12_round_|m10_12.sh round_timelines"
   "timeline_6|2|m10_6_bp_timeline_,m10_6_ours_timeline_|m10_6.sh bp_timelines"
   "cache_6|3|m10_6_bp_cache_|m10_6.sh bp_cache"
   "extra_7|2|m10_7_policy_extra|m10_7.sh extra"
   "stepkv_7|2|m10_7_stepkv_scaled_,m10_7_stepattn_scaled_|m10_7.sh stepkv"
+  "timeline_2|2|m10_2_decode256_8b_|m10_2.sh timeline_8b"
 )
 
 # --rehearse: the gate and every measuring stage with REHEARSAL=1 (their reduced parameters, the

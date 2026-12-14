@@ -36,6 +36,10 @@
 #                                       single launches, captured from the measure range), as the
 #                                       comparison ran them -> profiling: m10_6_bp_timeline_unique_c<cap>,
 #                                       m10_6_ours_timeline_unique_c<cap>
+#   bash autodl/m10_6.sh retest         the unique workload at cap 1,024 only, exactly as above (this
+#                                       engine's process with both operator arms against mini-sglang,
+#                                       ROUNDS processes each, alternating), as a group of its own ->
+#                                       m10_6_retest_bp_unique_c1024 (run by autodl/m10_retest.sh)
 #   bash autodl/m10_6.sh bp_cache       per cap, mini-sglang as the comparison ran it on unique
 #                                       (keep: its prefix cache left as the last run left it) and
 #                                       with the cache emptied before every timed run (clear), the
@@ -59,13 +63,14 @@ RUN_ID=$(date +%Y%m%dT%H%M%S)
 LOG=$LOGS/m10_6_$RUN_ID.log
 exec > >(tee -a "$LOG") 2>&1
 WORKLOADS=${*:-unique chat chat128 mixed cold}
+CAPS="256 1024" STEM=m10_6_bp
+if [ "$WORKLOADS" = retest ]; then WORKLOADS=unique CAPS=1024 STEM=m10_6_retest_bp; fi
 DIAG=""
 case " $WORKLOADS " in
   *" bp_timelines "*|*" bp_cache "*)
     DIAG=$WORKLOADS
     for d in $DIAG; do case $d in bp_timelines|bp_cache) ;; *) echo "bp_timelines and bp_cache run alone (got $d)"; exit 2;; esac; done;;
 esac
-CAPS="256 1024"
 BP=minisgl-9a91cfa
 INNER_ROUNDS=3 WARMUP_MIN_S=30 SHRINK=1
 if [ -n "$REHEARSAL" ]; then ROUNDS=1 INNER_ROUNDS=1 SHRINK=16; fi
@@ -156,7 +161,7 @@ for w in $WORKLOADS; do
   rm -f "$wl"
   ok "$w: requests as token ids" bp dump --out "$wl" "${W[@]}" || continue
   for cap in $CAPS; do
-    gbs=$(( cap < 512 ? cap : 512 )) out=m10_6_bp_${w}_c$cap
+    gbs=$(( cap < 512 ? cap : 512 )) out=${STEM}_${w}_c$cap
     for r in $(seq 1 "$ROUNDS"); do
       for side in $(rotation "$r" ours blueprint); do
         if [ "$side" = ours ]; then

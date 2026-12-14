@@ -2,7 +2,7 @@
 # The serving caliber against sglang 0.5.10 with pools near the full 80 GB, on one H800 instance,
 # as the chain's m10_2 stage (also runs alone). Derived from autodl/m9_2.sh.
 #
-#   bash autodl/m10_2.sh [serving] [diag] [timelines] [retest]      (default: the first three)
+#   bash autodl/m10_2.sh [serving] [diag] [timelines] [retest] [timeline_8b]   (default: the first three)
 #
 # serving    Qwen3-0.6B, then Qwen3-8B (every session of one model before the other's). Four
 #            servers -- this engine on its reference operators (miniserve) and on its fused
@@ -34,6 +34,9 @@
 #            Qwen3-0.6B, fused against sglang-default at 1,024; the servers, settings and load of
 #            serving, the two servers of a model rotated for ROUNDS rounds, each slot loading every
 #            level of its model in turn -> m10_2_retest_serving_8b, m10_2_retest_serving_06b.
+# timeline_8b  The timelines part on Qwen3-8B (pool POOL_8B, 512 MiB attention workspace) at batch 256
+#            with 128 output tokens, both operator paths, node-level nsys, one process per arm ->
+#            profiling: m10_2_decode256_8b_<fused_off|fused_on> (run by autodl/m10_retest.sh).
 #
 # Before anything is measured: the workload parameters, preflight, this engine's environment
 # against uv.lock and sglang's and genai-bench's against their images' package lists, and the
@@ -57,18 +60,20 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 source "$HERE/m10_lib.sh"
 PARTS=${*:-serving diag timelines}
 part() { [[ " $PARTS " == *" $1 "* ]]; }
-for p in $PARTS; do case $p in serving|diag|timelines|retest) ;; *) echo "unknown part $p (serving, diag, timelines, retest)"; exit 2;; esac; done
+for p in $PARTS; do
+  case $p in serving|diag|timelines|retest|timeline_8b) ;; *) echo "unknown part $p (serving, diag, timelines, retest, timeline_8b)"; exit 2;; esac
+done
 
 SERVERS="miniserve miniserve-fused sglang sglang-default"
 COMMON=(--max-running 1024 --cuda-graph-max-bs 512 --chunked-prefill-size 4096 --max-prefill-tokens 16384 --schedule-policy fcfs)
 if [ -n "$REHEARSAL" ]; then
   ROUNDS=1 CONCURRENCY="1 32 1024" MAX_TIME=1 MAX_REQUESTS=2048 WARMUP_S=10
   D1_CONCURRENCY="32 1024" D2_CONCURRENCY=32 TL_BATCH=32 TL_OUTPUT=32
-  RT_8B_LEVELS=1024 RT_06B_LEVELS=1024
+  RT_8B_LEVELS=1024 RT_06B_LEVELS=1024 TL8_BATCH=32 TL8_OUTPUT=32
 else
   CONCURRENCY="1 32 256 512 1024" MAX_TIME=2 MAX_REQUESTS=16384 WARMUP_S=30
   D1_CONCURRENCY=$CONCURRENCY D2_CONCURRENCY=256 TL_BATCH=512 TL_OUTPUT=256
-  RT_8B_LEVELS="256 512 1024" RT_06B_LEVELS=1024
+  RT_8B_LEVELS="256 512 1024" RT_06B_LEVELS=1024 TL8_BATCH=256 TL8_OUTPUT=128
 fi
 RT_8B_SERVERS="miniserve-fused sglang" RT_06B_SERVERS="miniserve-fused sglang-default"
 RUN_ID=$(date +%Y%m%dT%H%M%S)
@@ -88,7 +93,7 @@ resolve() {
   [ -n "$DRY" ] || [ -d "${DIR[$1]}" ] || { echo "  no weights at ${DIR[$1]} (autodl/weights.sh)"; return 1; }
   echo "  $1: ${ID[$1]} at ${DIR[$1]}"
 }
-NEED=0.6B; { part serving || part retest; } && NEED="0.6B 8B"
+NEED=0.6B; { part serving || part retest || part timeline_8b; } && NEED="0.6B 8B"
 for m in $NEED; do must "weights: $m" resolve "$m"; done
 
 # anchor NAME TARGET: tests/test_fused.py with its speculative case on TARGET; it must pass with
@@ -254,6 +259,18 @@ if part timelines; then
     step "timeline: decode at batch $TL_BATCH, $arm" ms nsys profile -t cuda,nvtx --cuda-graph-trace=node --cuda-memory-usage=false \
       --capture-range=nvtx --nvtx-capture=measure --capture-range-end=stop -o "$PROF/m10_2_decode${TL_BATCH}_$arm" -f true \
       python -m bench.offline --model 0.6B "${TL[@]}" --arms "$arm" --out "m10_2_decode${TL_BATCH}_${arm}_rows"
+  done
+fi
+
+if part timeline_8b; then
+  stop_server
+  TL8=(--workload unique --groups "$TL8_BATCH" --per-group 1 --prefix-len 480 --suffix-len 32 --output-len "$TL8_OUTPUT"
+       --rounds 1 --max-running "$TL8_BATCH" --cuda-graph-max-bs "$TL8_BATCH" --kv-pool-tokens "$POOL_8B" --attn-workspace-mb 512
+       --results-dir "$PROF" --ablate fused_ops)
+  for arm in fused_off fused_on; do
+    step "timeline: 8B decode at batch $TL8_BATCH, $arm" ms nsys profile -t cuda,nvtx --cuda-graph-trace=node --cuda-memory-usage=false \
+      --capture-range=nvtx --nvtx-capture=measure --capture-range-end=stop -o "$PROF/m10_2_decode${TL8_BATCH}_8b_$arm" -f true \
+      python -m bench.offline --model 8B "${TL8[@]}" --arms "$arm" --out "m10_2_decode${TL8_BATCH}_8b_${arm}_rows"
   done
 fi
 
