@@ -11,3 +11,6 @@ miniserve/cache/_minicore*.so
 # Nsight Systems exports (regenerated from .nsys-rep)
 *.sqlite
 .preflight.json
+# Nsight Systems report over the hosting limit of 100 MB per file (113 MB,
+# sha256 1039f4857643eb8ed843d8786f745b0f39de8c01237fc9c3c496baf52a338e43); not committed
+profiling/h800/m10_9_06b_c1024_graph_off.nsys-rep
