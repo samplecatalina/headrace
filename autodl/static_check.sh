@@ -42,7 +42,7 @@ PY=${PY:-python3.12}
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/m10-static.XXXXXX")
 export TMPDIR=$TMP
 
-M10_SH=(autodl/m10_lib.sh autodl/m10_0.sh autodl/m10_chain.sh autodl/m10_retest.sh autodl/static_check.sh)
+M10_SH=(autodl/m10_lib.sh autodl/m10_0.sh autodl/m10_chain.sh autodl/m10_retest.sh autodl/bundle_ff.sh autodl/static_check.sh)
 for f in autodl/m10_[1-9]*.sh; do [ -f "$f" ] && M10_SH+=("$f"); done
 OLD_SH=(autodl/weights.sh autodl/fetch_modelscope.sh autodl/fetch_github.sh)
 M10_PY=(bench/m10_plan.py bench/pybench.py bench/kv_probe.py bench/ttft_stub.py bench/gemm_bw.py bench/kv_count.py tests/test_step_kv_log.py tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py)
