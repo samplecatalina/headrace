@@ -2,7 +2,7 @@
 # The serving caliber against sglang 0.5.10 with pools near the full 80 GB, on one H800 instance,
 # as the chain's m10_2 stage (also runs alone). Derived from autodl/m9_2.sh.
 #
-#   bash autodl/m10_2.sh [serving] [diag] [timelines]      (default: all three)
+#   bash autodl/m10_2.sh [serving] [diag] [timelines] [retest]      (default: the first three)
 #
 # serving    Qwen3-0.6B, then Qwen3-8B (every session of one model before the other's). Four
 #            servers -- this engine on its reference operators (miniserve) and on its fused
@@ -28,6 +28,12 @@
 #                 sidecar) -> m10_2_diag_sglang_metrics.
 # timelines  A decode step at batch 512 on both operator paths (0.6B, pool POOL_06B), node-level
 #            nsys, one process per arm -> profiling: m10_2_decode512_<fused_off|fused_on>.
+# retest     Measured again in a later boot (autodl/m10_retest.sh), as groups of their own: the
+#            pairs whose two servers ran at SM clocks too far apart to decide. Qwen3-8B, this
+#            engine on its fused operators against sglang at concurrency 256 / 512 / 1,024, then
+#            Qwen3-0.6B, fused against sglang-default at 1,024; the servers, settings and load of
+#            serving, the two servers of a model rotated for ROUNDS rounds, each slot loading every
+#            level of its model in turn -> m10_2_retest_serving_8b, m10_2_retest_serving_06b.
 #
 # Before anything is measured: the workload parameters, preflight, this engine's environment
 # against uv.lock and sglang's and genai-bench's against their images' package lists, and the
@@ -36,7 +42,9 @@
 # ends the run, non-zero, before any server starts. Every result and profile this writes starts
 # with m10_2_, which is how the chain finds a failed run's partial files.
 #
-# REHEARSAL=1: no anchor, one round, concurrency 1 / 32 / 1,024, 1 minute and at most 2,048
+# M10_ANCHORED=1 (set by autodl/m10_retest.sh once its anchors stage, which runs both of these test
+# runs, has passed in this boot): the anchor is not run again here.
+# REHEARSAL=1: no anchor, one round, concurrency 1 / 32 / 1,024 (retest: 1,024 only), 1 minute and at most 2,048
 # requests per level with a 10 s warm-up (bench.serving refuses a warm-up of half the run or
 # more), the stub at concurrency 32 / 1,024, sglang's metrics at 32, the timeline at batch 32 with
 # 32 output tokens. The highest level of the measurement is rehearsed because it is the one that
@@ -49,17 +57,20 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 source "$HERE/m10_lib.sh"
 PARTS=${*:-serving diag timelines}
 part() { [[ " $PARTS " == *" $1 "* ]]; }
-for p in $PARTS; do case $p in serving|diag|timelines) ;; *) echo "unknown part $p (serving, diag, timelines)"; exit 2;; esac; done
+for p in $PARTS; do case $p in serving|diag|timelines|retest) ;; *) echo "unknown part $p (serving, diag, timelines, retest)"; exit 2;; esac; done
 
 SERVERS="miniserve miniserve-fused sglang sglang-default"
 COMMON=(--max-running 1024 --cuda-graph-max-bs 512 --chunked-prefill-size 4096 --max-prefill-tokens 16384 --schedule-policy fcfs)
 if [ -n "$REHEARSAL" ]; then
   ROUNDS=1 CONCURRENCY="1 32 1024" MAX_TIME=1 MAX_REQUESTS=2048 WARMUP_S=10
   D1_CONCURRENCY="32 1024" D2_CONCURRENCY=32 TL_BATCH=32 TL_OUTPUT=32
+  RT_8B_LEVELS=1024 RT_06B_LEVELS=1024
 else
   CONCURRENCY="1 32 256 512 1024" MAX_TIME=2 MAX_REQUESTS=16384 WARMUP_S=30
   D1_CONCURRENCY=$CONCURRENCY D2_CONCURRENCY=256 TL_BATCH=512 TL_OUTPUT=256
+  RT_8B_LEVELS="256 512 1024" RT_06B_LEVELS=1024
 fi
+RT_8B_SERVERS="miniserve-fused sglang" RT_06B_SERVERS="miniserve-fused sglang-default"
 RUN_ID=$(date +%Y%m%dT%H%M%S)
 LOG=$LOGS/m10_2_$RUN_ID.log
 exec > >(tee -a "$LOG") 2>&1
@@ -77,7 +88,7 @@ resolve() {
   [ -n "$DRY" ] || [ -d "${DIR[$1]}" ] || { echo "  no weights at ${DIR[$1]} (autodl/weights.sh)"; return 1; }
   echo "  $1: ${ID[$1]} at ${DIR[$1]}"
 }
-NEED=0.6B; part serving && NEED="0.6B 8B"
+NEED=0.6B; { part serving || part retest; } && NEED="0.6B 8B"
 for m in $NEED; do must "weights: $m" resolve "$m"; done
 
 # anchor NAME TARGET: tests/test_fused.py with its speculative case on TARGET; it must pass with
@@ -89,11 +100,13 @@ anchor() {
   grep -E "passed|failed|skipped|^E " "$alog" | tail -5
   [ $rc -eq 0 ] && ! grep -qE " failed| skipped" "$alog"
 }
-if [ -z "$REHEARSAL" ]; then
+if [ -n "$REHEARSAL" ]; then
+  el "rehearsal: no anchor"
+elif [ -n "${M10_ANCHORED:-}" ]; then
+  el "anchor: run by this boot's anchors stage (M10_ANCHORED), not again"
+else
   must "anchor: both operator paths on 0.6B, speculative case on the 1.7B target" anchor 06b 1.7B
   must "anchor: speculative case on the 8B target" anchor 8b 8B
-else
-  el "rehearsal: no anchor"
 fi
 
 # use_model MODEL: M, its pool, the tag of its results, this engine's extra flags and the load.
@@ -124,13 +137,14 @@ kind_of() { case $1 in sglang*) echo sglang;; *) echo miniserve;; esac; }
 server_log() { local f; f=$LOGS/m10_2_server_${TAG}_${1}_$(date +%H%M%S).log; : > "$f"; echo "$f"; }
 conditions() { stop_server; must "conditions (GPU idle)" load python -m bench.sidecar "$PRE"; }
 
-# serve ENGINE OUT: one rotation slot -- a fresh server, then the load at every level into OUT.
+# serve ENGINE OUT [LEVELS]: one rotation slot -- a fresh server, then the load at every level
+# (default CONCURRENCY) into OUT.
 serve() {
-  local engine=$1 out=$2 slog; slog=$(server_log "$1")
+  local engine=$1 out=$2 levels=${3:-$CONCURRENCY} slog; slog=$(server_log "$1")
   el "  $engine"
   start "$engine" "$slog" || { FAILED+=("$M $engine: server"); return 0; }
   # shellcheck disable=SC2086
-  serving_run "$engine" "$(kind_of "$engine")" "$slog" "$out" "$PRE" "${LOADARGS[@]}" --concurrency $CONCURRENCY \
+  serving_run "$engine" "$(kind_of "$engine")" "$slog" "$out" "$PRE" "${LOADARGS[@]}" --concurrency $levels \
     || { el "    load generator failed"; FAILED+=("$M $engine: load"); }
 }
 
@@ -142,6 +156,21 @@ if part serving; then
       el "$m: round $r of $ROUNDS"
       # shellcheck disable=SC2086
       for engine in $(rotation "$r" $SERVERS); do serve "$engine" "m10_2_serving_$TAG"; done
+    done
+  done
+  stop_server
+fi
+
+# The retest groups, 8B first (its three pairs are the ones a retest can change most).
+if part retest; then
+  conditions
+  for m in 8B 0.6B; do
+    use_model "$m"
+    case $m in 8B) servers=$RT_8B_SERVERS levels=$RT_8B_LEVELS;; 0.6B) servers=$RT_06B_SERVERS levels=$RT_06B_LEVELS;; esac
+    for r in $(seq 1 "$ROUNDS"); do
+      el "retest, $m: round $r of $ROUNDS, concurrency $levels"
+      # shellcheck disable=SC2086
+      for engine in $(rotation "$r" $servers); do serve "$engine" "m10_2_retest_serving_$TAG" "$levels"; done
     done
   done
   stop_server

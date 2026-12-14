@@ -139,6 +139,7 @@ def engine_args(arm: str, wl: dict, a) -> dict:
 
 def run(argv: list[str]) -> int:
     import sglang
+    import torch
 
     ap = argparse.ArgumentParser(prog="bench.sglang_spec run")
     ap.add_argument("--workload", required=True, help="the file written by `dump`")
@@ -200,9 +201,15 @@ def run(argv: list[str]) -> int:
             llm.shutdown()
             return 3
         rows, per_run_gpu = [], []
+        # The timed runs as NVTX ranges, named as bench/offline.py names its own. sglang runs its
+        # scheduler in a child process, so a profiler records the whole run and these ranges (from
+        # this process, on the same clock) mark where the timed runs are.
+        torch.cuda.nvtx.range_push("measure")
         for k in range(a.rounds):
+            torch.cuda.nvtx.range_push(f"run {k} {a.arm}")
             t_start = gpu.sample_now()
             r = once(wl["prompts"], wl["output_lens"], stop=wl.get("throughput_stop_ids") or None)
+            torch.cuda.nvtx.range_pop()
             g = gpu.summary(since=t_start, until=gpu.sample_now())
             per_run_gpu.append(dict(run=k, arm=a.arm, **g))
             rows.append(dict(
@@ -216,6 +223,7 @@ def run(argv: list[str]) -> int:
                 git_commit=env["git_commit"][:12],
             ))
             print(" ".join(f"{key}={val}" for key, val in rows[-1].items()), flush=True)
+        torch.cuda.nvtx.range_pop()
         accept, t = None, None
         if a.text_acceptance and a.arm != "plain":
             # Measured after the throughput rows and kept apart from them: a failure here must

@@ -29,9 +29,25 @@
 #
 #   bash autodl/m10_6.sh [WORKLOAD ...]        (default: unique chat chat128 mixed cold)
 #
+# Two diagnostics on the unique workload, run by autodl/m10_retest.sh in a later boot (each alone,
+# never with workloads):
+#   bash autodl/m10_6.sh bp_timelines   per cap, one timed run of mini-sglang and one of this engine
+#                                       (fused operators) under nsys (CUDA and NVTX, graphs as
+#                                       single launches, captured from the measure range), as the
+#                                       comparison ran them -> profiling: m10_6_bp_timeline_unique_c<cap>,
+#                                       m10_6_ours_timeline_unique_c<cap>
+#   bash autodl/m10_6.sh bp_cache       per cap, mini-sglang as the comparison ran it on unique
+#                                       (keep: its prefix cache left as the last run left it) and
+#                                       with the cache emptied before every timed run (clear), the
+#                                       two alternating for ROUNDS processes each, INNER_ROUNDS
+#                                       timed runs inside every process ->
+#                                       m10_6_bp_cache_unique_c<cap>_<keep|clear>
+#
 # Before anything is measured: the workload parameters, the preflight (this engine's environment
 # against uv.lock, mini-sglang's against its image's package list), and the anchor of both
 # operator paths on 0.6B (tests/test_fused.py); nothing runs if one of them fails.
+# M10_ANCHORED=1 (set by autodl/m10_retest.sh once its anchors stage, which runs this test, has passed
+# in this boot): the anchor is not run again here.
 # REHEARSAL=1: no anchor; one pair of processes per workload and cap, one timed run each; group
 # counts and mixed's long-request count divided by 16 (at least 1). DRY=1: commands are printed,
 # not run (autodl/m10_lib.sh).
@@ -43,6 +59,12 @@ RUN_ID=$(date +%Y%m%dT%H%M%S)
 LOG=$LOGS/m10_6_$RUN_ID.log
 exec > >(tee -a "$LOG") 2>&1
 WORKLOADS=${*:-unique chat chat128 mixed cold}
+DIAG=""
+case " $WORKLOADS " in
+  *" bp_timelines "*|*" bp_cache "*)
+    DIAG=$WORKLOADS
+    for d in $DIAG; do case $d in bp_timelines|bp_cache) ;; *) echo "bp_timelines and bp_cache run alone (got $d)"; exit 2;; esac; done;;
+esac
 CAPS="256 1024"
 BP=minisgl-9a91cfa
 INNER_ROUNDS=3 WARMUP_MIN_S=30 SHRINK=1
@@ -61,8 +83,9 @@ anchor() {
   grep -E "passed|failed|skipped|^E " "$alog" | tail -3
   [ $rc -eq 0 ] && ! grep -qE " failed| skipped" "$alog"
 }
-if [ -z "$REHEARSAL" ]; then must "anchor: both operator paths, 0.6B (tests/test_fused.py)" anchor
-else el "rehearsal: no anchor"; fi
+if [ -n "$REHEARSAL" ]; then el "rehearsal: no anchor"
+elif [ -n "${M10_ANCHORED:-}" ]; then el "anchor: run by this boot's anchors stage (M10_ANCHORED), not again"
+else must "anchor: both operator paths, 0.6B (tests/test_fused.py)" anchor; fi
 
 # The scaled counts; a rehearsal divides them by 16.
 shrunk() { local n=$(( $1 / SHRINK )); echo $(( n > 0 ? n : 1 )); }
@@ -88,6 +111,44 @@ ok() { local n=${#FAILED[@]}; step "$@"; [ ${#FAILED[@]} -eq "$n" ]; }   # step,
 
 W=()
 mkdir -p "$DATA/cache"
+
+# ---------------------------------------------------------------- diagnostics on unique
+if [ -n "$DIAG" ]; then
+  set_workload unique
+  wl=$DATA/cache/m10_6_w_unique${REHEARSAL:+.rehearsal}.json
+  rm -f "$wl"
+  must "unique: requests as token ids" bp dump --out "$wl" "${W[@]}"
+  NSYS=$(command -v nsys || echo nsys)
+  NS=(profile -t "cuda,nvtx" --cuda-graph-trace=graph --cuda-memory-usage=false --capture-range=nvtx --nvtx-capture=measure
+      --capture-range-end=stop -f true)
+  for cap in $CAPS; do
+    gbs=$(( cap < 512 ? cap : 512 ))
+    if [[ " $DIAG " == *" bp_timelines "* ]]; then
+      step "timeline, unique, cap $cap: mini-sglang" in_env "$BP" env PYTHONPATH="$REPO" "$NSYS" "${NS[@]}" \
+        -o "$PROF/m10_6_bp_timeline_unique_c$cap" python -m bench.blueprint run --workload "$wl" \
+        --out "m10_6_bp_timeline_unique_c$cap" --rounds 1 --kv-pool-tokens "$POOL6" --max-running "$cap" \
+        --cuda-graph-max-bs "$gbs" --warmup-min-s "$WARMUP_MIN_S" --warmup-max-s "$WARMUP_MAX_S" --results-dir "$PROF"
+      step "timeline, unique, cap $cap: this engine, fused operators" ms "$NSYS" "${NS[@]}" \
+        -o "$PROF/m10_6_ours_timeline_unique_c$cap" python -m bench.offline --model 0.6B --max-running "$cap" \
+        --kv-pool-tokens "$POOL6" --chunked-prefill-size 8192 --cuda-graph-max-bs "$gbs" --warmup-min-s "$WARMUP_MIN_S" \
+        --warmup-max-s "$WARMUP_MAX_S" --rounds 1 --ablate fused_ops --arms fused_on --results-dir "$PROF" "${W[@]}" \
+        --out "m10_6_ours_timeline_unique_c${cap}_rows"
+    fi
+    if [[ " $DIAG " == *" bp_cache "* ]]; then
+      for r in $(seq 1 "$ROUNDS"); do
+        for arm in $(rotation "$r" keep clear); do
+          clear=(); [ "$arm" = clear ] && clear=(--clear-cache-each-run)
+          step "cache, unique, cap $cap, round $r: mini-sglang, $arm" bp run --workload "$wl" \
+            --out "m10_6_bp_cache_unique_c${cap}_$arm" --rounds "$INNER_ROUNDS" --kv-pool-tokens "$POOL6" \
+            --max-running "$cap" --cuda-graph-max-bs "$gbs" --warmup-min-s "$WARMUP_MIN_S" --warmup-max-s "$WARMUP_MAX_S" \
+            --results-dir "$RESULTS" "${clear[@]}"
+        done
+      done
+    fi
+  done
+  finish
+fi
+
 for w in $WORKLOADS; do
   set_workload "$w" || { el "unknown workload $w"; FAILED+=("$w"); continue; }
   wl=$DATA/cache/m10_6_w_$w${REHEARSAL:+.rehearsal}.json clear=()

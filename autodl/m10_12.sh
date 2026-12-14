@@ -27,15 +27,29 @@
 # running batch with a newly prefilled one; a run writes its rows only when it completes); one that
 # fails again is a failed step, and the rest go on.
 #
-#   bash autodl/m10_12.sh [random] [mtbench] [tree]
+# Two more parts, run by autodl/m10_retest.sh in a later boot and never with the three above:
+#   retest           the MT-Bench requests at cap 32: sglang plain, then sglang eagle3 with the
+#                    Tengyunw head in the tree (5,8,32) -- the tree part's pair whose two arms ran at
+#                    clocks too far apart to decide -> m10_12_retest_mtbench_sglang, m10_12_retest_tree
+#   round_timelines  the random requests at cap 64: one timed run of this engine's two-model path at
+#                    gamma 4 on the fused operators and one of sglang standalone (the same proposal
+#                    length), each under nsys (CUDA and NVTX, graphs as single launches). This engine's
+#                    is captured from its measure range; sglang's whole run is recorded (its scheduler
+#                    is a child process) with bench.sglang_spec's measure range marking the timed run.
+#                    Rows and timelines go to profiling: m10_12_round_ours_g4_c64,
+#                    m10_12_round_sglang_standalone_c64.
+#
+#   bash autodl/m10_12.sh [random] [mtbench] [tree]  |  bash autodl/m10_12.sh [retest] [round_timelines]
 #
 # Before anything runs: both EAGLE-3 heads (EAGLE3_HEADS in bench/sglang_spec.py) checked file by
 # file against autodl/weights.sha256 -- if either is missing or differs, nothing else runs and the
 # exit is non-zero --, the preflight (this engine's environment against uv.lock, sglang's against its
 # image's package list), the MT-Bench prompts in the cache, and the anchor of the fused path with its
 # speculative case on the 8B target (tests/test_fused.py), which must pass with nothing skipped.
+# M10_ANCHORED=1 (set by autodl/m10_retest.sh once its anchors stage, which runs this test, has passed
+# in this boot): the anchor is not run again here.
 # REHEARSAL=1: no anchor, one timed run per arm, cap 1 only; the tree part only the Tengyunw head in
-# (4,1,5). DRY=1 prints the commands (autodl/m10_lib.sh). Every file written to RESULTS is named
+# (4,1,5); retest and round_timelines at cap 1. DRY=1 prints the commands (autodl/m10_lib.sh). Every file written to RESULTS is named
 # m10_12_*; the request files go to $DATA/cache.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -43,12 +57,18 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 source "$HERE/m10_lib.sh"
 PARTS=${*:-random mtbench tree}
 part() { [[ " $PARTS " == *" $1 "* ]]; }
-for p in $PARTS; do case $p in random|mtbench|tree) ;; *) echo "unknown part $p (random, mtbench, tree)"; exit 2;; esac; done
+for p in $PARTS; do
+  case $p in random|mtbench|tree|retest|round_timelines) ;; *) echo "unknown part $p (random, mtbench, tree, retest, round_timelines)"; exit 2;; esac
+done
+if { part retest || part round_timelines; } && { part random || part mtbench || part tree; }; then
+  echo "retest and round_timelines run apart from random, mtbench and tree (their files are kept apart)"; exit 2
+fi
 
 POOL=65536 SG=sglang-v0.5.10
 CAPS="1 2 4 8 16 32 64" TREE_CAPS="1 8 32" TREE_HEADS="tengyunw angelslim" TREE_SHAPES="4,1,5 3,4,8 5,8,32"
+RT_CAP=32 TL_CAP=64
 if [ -n "$REHEARSAL" ]; then
-  ROUNDS=1 CAPS=1 TREE_CAPS=1 TREE_HEADS=tengyunw TREE_SHAPES=4,1,5
+  ROUNDS=1 CAPS=1 TREE_CAPS=1 TREE_HEADS=tengyunw TREE_SHAPES=4,1,5 RT_CAP=1 TL_CAP=1
 fi
 RUN_ID=$(date +%Y%m%dT%H%M%S)
 LOG=$LOGS/m10_12_$RUN_ID.log
@@ -80,7 +100,7 @@ if [ ${#FAILED[@]} -gt 0 ]; then el "an EAGLE-3 head is missing or differs from 
 
 # ---------------------------------------------------------------- before measuring
 m9_preflight "$SG"
-if part mtbench || part tree; then
+if part mtbench || part tree || part retest; then
   must "mt-bench in the cache" ms python -c "from bench import mtbench; print('  questions', len(mtbench.questions()))"
 fi
 anchor() {
@@ -91,10 +111,12 @@ anchor() {
   grep -E "passed|failed|skipped|^E " "$alog" | tail -5
   [ $rc -eq 0 ] && ! grep -qE " failed| skipped" "$alog"
 }
-if [ -z "$REHEARSAL" ]; then
-  must "anchor: fused path, speculative case on the 8B target with the 0.6B draft (tests/test_fused.py)" anchor
-else
+if [ -n "$REHEARSAL" ]; then
   el "rehearsal: no anchor"
+elif [ -n "${M10_ANCHORED:-}" ]; then
+  el "anchor: run by this boot's anchors stage (M10_ANCHORED), not again"
+else
+  must "anchor: fused path, speculative case on the 8B target with the 0.6B draft (tests/test_fused.py)" anchor
 fi
 
 # ---------------------------------------------------------------- shared pieces
@@ -185,8 +207,46 @@ if part tree; then
   done
 fi
 
+if part retest; then
+  wl mtbench
+  if requests mtbench "$RT_CAP"; then
+    sg_cell "retest, cap $RT_CAP: sglang plain" sg_try "$WL" plain "$RT_CAP" m10_12_retest_mtbench_sglang
+    sg_free
+    sg_cell "retest, cap $RT_CAP: sglang eagle3, tengyunw head, shape 5,8,32" sg_try "$WL" eagle3 "$RT_CAP" m10_12_retest_tree \
+      --eagle-head tengyunw --tree 5,8,32
+    sg_free
+  else
+    el "retest, cap $RT_CAP: no requests file, not run"; FAILED+=("retest requests")
+  fi
+fi
+
+if part round_timelines; then
+  # One timed run each, graphs recorded as single launches (a round is a handful of them); the
+  # rows go next to the timelines, not into results.
+  NSYS=$(command -v nsys || echo nsys)
+  NS=(profile -t "cuda,nvtx" --cuda-graph-trace=graph --cuda-memory-usage=false -f true)
+  wl random
+  cap "$TL_CAP"
+  step "round timeline, cap $TL_CAP: this engine, two-model gamma 4 on the fused operators" ms "$NSYS" "${NS[@]}" \
+    --capture-range=nvtx --nvtx-capture=measure --capture-range-end=stop -o "$PROF/m10_12_round_ours_g4_c$TL_CAP" \
+    python -m bench.offline --model 8B --kv-pool-tokens "$POOL" --rounds 1 --attn-workspace-mb 512 --warmup-min-s 30 \
+      --warmup-max-s "$WARMUP_MAX_S" --results-dir "$PROF" "${OURS_WL[@]}" "${CAP[@]}" --spec-draft 0.6B --disable-radix \
+      --disable-overlap --ablate spec --arms spec_g4 --fused-ops --out "m10_12_round_ours_g4_c${TL_CAP}_rows"
+  if requests random "$TL_CAP"; then
+    step "round timeline, cap $TL_CAP: sglang standalone (whole run recorded)" in_env "$SG" env PYTHONPATH="$REPO" \
+      "$NSYS" "${NS[@]}" -o "$PROF/m10_12_round_sglang_standalone_c$TL_CAP" \
+      python -m bench.sglang_spec run --workload "$WL" --arm standalone --max-running "$TL_CAP" --kv-pool-tokens "$POOL" \
+        --rounds 1 --warmup-min-s 30 --warmup-max-s "$WARMUP_MAX_S" --out "m10_12_round_sglang_standalone_c${TL_CAP}_rows" \
+        --results-dir "$PROF"
+    sg_free
+  else
+    el "round timeline, cap $TL_CAP: no requests file, sglang not run"; FAILED+=("round timeline requests")
+  fi
+fi
+
+MISSING_OUT=m10_12_missing_cells.txt; part retest && MISSING_OUT=m10_12_retest_missing_cells.txt
 if [ ${#SG_MISSING[@]} -gt 0 ]; then
-  printf '%s\n' "${SG_MISSING[@]}" > "$RESULTS/m10_12_missing_cells.txt"
-  el "sglang cells missing after one retry (${#SG_MISSING[@]}, listed in $RESULTS/m10_12_missing_cells.txt): ${SG_MISSING[*]}"
+  printf '%s\n' "${SG_MISSING[@]}" > "$RESULTS/$MISSING_OUT"
+  el "sglang cells missing after one retry (${#SG_MISSING[@]}, listed in $RESULTS/$MISSING_OUT): ${SG_MISSING[*]}"
 fi
 finish

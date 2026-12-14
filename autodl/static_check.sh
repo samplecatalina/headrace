@@ -23,6 +23,10 @@
 #  11. stopping a server: a stand-in that ignores SIGTERM, with a child, is gone after stop_server
 #      (through SIGKILL); with memory still in use, stop_server fails, no server is started, and a
 #      chain ends before its next stage instead of running it
+#  12. the retest chain (autodl/m10_retest.sh), dry: every stage done, its own state directory, the
+#      commands each stage expands to (levels, servers, rounds, arms, timelines), no anchor run
+#      outside its anchors stage; then a run in which one stage fails and a second run that redoes
+#      only that stage, its partial file in the retest quarantine
 # The linters come through uvx at pinned versions; they are workstation tools, not dependencies.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -38,11 +42,11 @@ PY=${PY:-python3.12}
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/m10-static.XXXXXX")
 export TMPDIR=$TMP
 
-M10_SH=(autodl/m10_lib.sh autodl/m10_0.sh autodl/m10_chain.sh autodl/static_check.sh)
+M10_SH=(autodl/m10_lib.sh autodl/m10_0.sh autodl/m10_chain.sh autodl/m10_retest.sh autodl/static_check.sh)
 for f in autodl/m10_[1-9]*.sh; do [ -f "$f" ] && M10_SH+=("$f"); done
 OLD_SH=(autodl/weights.sh autodl/fetch_modelscope.sh autodl/fetch_github.sh)
 M10_PY=(bench/m10_plan.py bench/pybench.py bench/kv_probe.py bench/ttft_stub.py bench/gemm_bw.py bench/kv_count.py tests/test_step_kv_log.py tests/test_m10_plan.py tests/test_pybench.py tests/test_kv_probe.py tests/test_m10_sidecar.py)
-OLD_PY=(bench/blueprint.py bench/sidecar.py bench/gate.py tests/test_gate.py bench/host_breakdown.py bench/radix_host.py bench/decode_sharing.py bench/offline.py bench/nsys_window.py)
+OLD_PY=(bench/blueprint.py bench/sidecar.py bench/gate.py tests/test_gate.py bench/host_breakdown.py bench/radix_host.py bench/decode_sharing.py bench/offline.py bench/nsys_window.py bench/sglang_spec.py)
 
 syntax() { local f bad=0; for f in "${M10_SH[@]}" "${OLD_SH[@]}"; do bash -n "$f" || { echo "  $f"; bad=1; }; done; return $bad; }
 # not_worse TOOL FILE: no more findings than the same file at BASE (for files that predate M10).
@@ -192,18 +196,74 @@ forced_stop() {
   echo "  a chain whose GPU is not idle ends before the stage (exit $rc)"
 }
 
+# expect N PATTERN...: the dry retest's expansion has exactly N "DRY:" lines matching every PATTERN
+# (extended regular expressions, all of them on the same line).
+expect() {
+  local n=$1 got p lines; shift
+  lines=$(grep '^DRY: ' "$RETEST_OUT")
+  for p in "$@"; do lines=$(grep -E -- "$p" <<< "$lines"); done
+  got=$(grep -c . <<< "$lines")
+  [ "$got" = "$n" ] || { echo "  expected $n line(s) with: $*; got $got"; return 1; }
+}
+retest() {
+  local data=$TMP/dry-retest bad=0 s
+  RETEST_OUT=$TMP/retest.out
+  DRY=1 DATA=$data GRACE_S=0 bash autodl/m10_retest.sh > "$RETEST_OUT" 2>&1 || { tail -20 "$RETEST_OUT"; return 1; }
+  for s in check probe anchors rehearsal m10_1 retest_2 retest_12 round_12 timeline_6 cache_6 extra_7 stepkv_7; do
+    [ -f "$data/m10_retest_state/$s.DONE" ] || { echo "  stage $s not done"; bad=1; }
+  done
+  [ ! -e "$data/m10_state" ] || { echo "  the retest wrote into M10's own state directory"; bad=1; }
+  expect 1 'BURN_PY 300' || bad=1
+  expect 5 'pytest' || bad=1   # the anchors stage's five test runs, and no other
+  expect 5 'bench\.serving .*--label miniserve-fused .*--out m10_2_retest_serving_8b .*--concurrency 256 512 1024$' || bad=1
+  expect 5 'bench\.serving .*--label sglang .*--out m10_2_retest_serving_8b .*--concurrency 256 512 1024$' || bad=1
+  expect 5 'bench\.serving .*--label miniserve-fused .*--out m10_2_retest_serving_06b .*--concurrency 1024$' || bad=1
+  expect 5 'bench\.serving .*--label sglang-default .*--out m10_2_retest_serving_06b .*--concurrency 1024$' || bad=1
+  expect 20 'bench\.serving .*m10_2_retest_serving' || bad=1
+  expect 1 'sglang_spec run .*--arm plain --max-running 32 .*--rounds 5 .*--out m10_12_retest_mtbench_sglang' || bad=1
+  expect 1 'sglang_spec run .*--arm eagle3 --max-running 32 .*--rounds 5 .*--out m10_12_retest_tree .*--eagle-head tengyunw --tree 5,8,32' || bad=1
+  expect 1 'nsys profile .*--capture-range=nvtx .*m10_12_round_ours_g4_c64 .*bench\.offline --model 8B .*--max-running 64 .*--arms spec_g4 --fused-ops' || bad=1
+  expect 1 'nsys profile .*m10_12_round_sglang_standalone_c64 .*sglang_spec run .*--arm standalone --max-running 64 .*--rounds 1' || bad=1
+  expect 2 'nsys profile .*--capture-range=nvtx .*m10_6_bp_timeline_unique_c(256|1024) .*bench\.blueprint run .*--rounds 1' || bad=1
+  expect 2 'nsys profile .*--capture-range=nvtx .*m10_6_ours_timeline_unique_c(256|1024) .*bench\.offline --model 0\.6B .*--arms fused_on' || bad=1
+  expect 10 'bench\.blueprint run .*--out m10_6_bp_cache_unique_c(256|1024)_clear .*--rounds 3 .*--clear-cache-each-run$' || bad=1
+  expect 10 'bench\.blueprint run .*--out m10_6_bp_cache_unique_c(256|1024)_keep .*--rounds 3 .*--results-dir [^ ]+$' || bad=1
+  expect 1 'bench\.offline .*--ablate policy --rounds 5 .*--out m10_7_policy_extra --groups [0-9]+$' || bad=1
+  expect 2 'nsys profile .*--capture-range=nvtx .*m10_7_stepkv_scaled_(cache|fcfs) .*--rounds 1 --schedule-policy (cache|fcfs) --step-kv-log' || bad=1
+  expect 0 'cuda-graph-trace=node' || bad=1
+  [ $bad = 0 ] && echo "  every stage done in its own state directory; $(grep -c '^DRY: ' "$RETEST_OUT") command(s), as designed"
+  return $bad
+}
+retest_resumption() {
+  local data=$TMP/retest-resumption out1=$TMP/retest_resumption1.out out2=$TMP/retest_resumption2.out bad=0 s
+  DRY=1 DATA=$data DRY_FAIL=retest_12 GRACE_S=0 bash autodl/m10_retest.sh > "$out1" 2>&1
+  ls "$data/m10_retest_state"/retest_12.FAILED.* >/dev/null 2>&1 || { echo "  run 1: retest_12 did not fail"; bad=1; }
+  ls "$data"/m10_retest_quarantine/retest_12.*/results/h800/m10_12_retest_* >/dev/null 2>&1 || { echo "  run 1: retest_12's partial files not in quarantine"; bad=1; }
+  [ -f "$data/m10_retest_state/round_12.DONE" ] || { echo "  run 1: the chain did not go on after retest_12"; bad=1; }
+  DRY=1 DATA=$data GRACE_S=0 bash autodl/m10_retest.sh > "$out2" 2>&1
+  for s in check probe anchors rehearsal m10_1 retest_2 round_12 stepkv_7; do
+    grep -q "stage $s: done already" "$out2" || { echo "  run 2: $s ran again"; bad=1; }
+  done
+  [ -f "$data/m10_retest_state/retest_12.DONE" ] && grep -q "stage retest_12: start" "$out2" || { echo "  run 2: retest_12 not redone"; bad=1; }
+  [ -f "$data/store/$(hostname)/results/h800/m10_12_retest_tree.dry" ] || { echo "  retest_12's result not copied to the store"; bad=1; }
+  [ $bad = 0 ] && echo "  run 1 failed retest_12 and quarantined its files; run 2 redid only retest_12"
+  return $bad
+}
+
 step "1 bash -n" syntax
 step "2 shellcheck" lint_sh
 step "3 ruff" lint_py
 step "4 py_compile" compile
 step "5 standard-library unit tests" unit
 step "6 dry: chain" dry chain bash autodl/m10_chain.sh
-for s in check anchors rehearse calibrate pybench; do step "6 dry: m10_0.sh $s" dry "m10_0_$s" bash autodl/m10_0.sh "$s"; done
+for s in check anchors rehearse calibrate pybench probe; do step "6 dry: m10_0.sh $s" dry "m10_0_$s" bash autodl/m10_0.sh "$s"; done
 step "6 dry: pieces" pieces_dry
 step "7 resumption" resumption
 step "8 injection patch" patch_applies
 step "9 rehearsal calibration" rehearsal_calib
 step "10 m10_5 calibrates its own items" piece_calib
 step "11 stopping a server" forced_stop
+step "12 retest chain" retest
+step "12 retest resumption" retest_resumption
 el "outputs in $TMP"
 finish

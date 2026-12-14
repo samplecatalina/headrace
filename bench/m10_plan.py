@@ -469,6 +469,9 @@ PER_GROUP7 = 8
 # Target loads rho_on, largest first: the three pools of the laptop-GPU runs, the three of the
 # cluster runs, and points between them. A tag is the value without its decimal point.
 RHOS7 = ("5.24", "3.93", "2.75", "1.97", "1.50", "1.10", "0.32")
+# Loads added after the first measurement, which jumped from above the band where the policies
+# agree (1.10) to below it (0.32): measured in a later boot, apart from the seven above.
+RHOS7_EXTRA = ("0.60",)
 
 
 @piece("m10_7")
@@ -481,16 +484,17 @@ def _m10_7(cal: dict) -> dict[str, str | int | float]:
     and 8 requests per group, G7_R<tag> = max(1, round(rho x POOL7 / (248 x 8))) groups give
     rho_on = rho for rho in 5.24, 3.93, 2.75, 1.97, 1.50, 1.10, 0.32 (tags R524 ... R032; at least
     one group however small the pool). RHOS7 lists the tags in that order, for the job script to
-    loop over.
+    loop over; RHOS7_EXTRA the same for the loads added later (0.60, tag R060), by the same formula.
     """
     pool = pool_below(p_full(cal, "0.6B", 1024, 8192, graph_max_bs=512))
     out: dict[str, str | int | float] = {"POOL7": pool}
-    tags = []
-    for rho in RHOS7:
-        tag = "R" + rho.replace(".", "")
-        tags.append(tag)
-        out[f"G7_{tag}"] = max(1, round(Fraction(rho) * pool / (TOKENS7 * PER_GROUP7)))
-    out["RHOS7"] = " ".join(tags)
+    for name, rhos in (("RHOS7", RHOS7), ("RHOS7_EXTRA", RHOS7_EXTRA)):
+        tags = []
+        for rho in rhos:
+            tag = "R" + rho.replace(".", "")
+            tags.append(tag)
+            out[f"G7_{tag}"] = max(1, round(Fraction(rho) * pool / (TOKENS7 * PER_GROUP7)))
+        out[name] = " ".join(tags)
     return out
 
 

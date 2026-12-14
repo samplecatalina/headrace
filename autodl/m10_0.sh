@@ -16,6 +16,12 @@
 #   bash autodl/m10_0.sh pybench      the same pure-Python micro-benchmark under each interpreter
 #                                     present (this engine's, and a distribution-built python3.12
 #                                     if installed), into results/h800/m10_0_pybench.json
+#   bash autodl/m10_0.sh probe        the GPU under full load (a BF16 GEMM loop) for PROBE_S seconds
+#                                     (default 300) with nvidia-smi sampling SM clock, temperature,
+#                                     power, utilization and throttle reasons every second into
+#                                     results/h800/m10_retest_probe.<time>.csv; fails if any sample
+#                                     shows a thermal slowdown (0x20 software, 0x40 hardware), or if
+#                                     the load never reached the GPU
 #   bash autodl/m10_0.sh calibrate-piece PIECE OUT
 #                                     the p_full items PIECE registered that the calibration stage's
 #                                     parts lack, measured now and assembled with those parts into
@@ -40,7 +46,7 @@ manifest_check() {
   want=$(manifest head); img=$(manifest image)
   if [ -z "$want" ]; then
     [ -n "$DRY" ] && { echo "  manifest has no head commit yet (allowed in a dry run)"; return 0; }
-    echo "  autodl/m10_manifest names no head commit"; return 1
+    echo "  $MANIFEST names no head commit"; return 1
   fi
   local head_c; head_c=$(git -C "$REPO" rev-parse "$want^{commit}" 2>/dev/null)
   if [ -n "$DRY" ]; then   # a dry run on a workstation: the boot's tag may not exist yet, or point elsewhere
@@ -225,6 +231,70 @@ do_calibrate_piece() {
   must "$piece plans from it" bash -c "cd '$REPO' && python3 -m bench.m10_plan plan --calib '$out' --formal '$piece' > /dev/null"
 }
 
+# ---------------------------------------------------------------- probe
+PROBE_S=${PROBE_S:-300}
+BURN_PY='
+import sys, time, torch
+secs = float(sys.argv[1])
+a = torch.randn(8192, 8192, dtype=torch.bfloat16, device="cuda")
+b = torch.randn(8192, 8192, dtype=torch.bfloat16, device="cuda")
+t0, n = time.time(), 0
+while time.time() - t0 < secs:
+    for _ in range(50):
+        c = a @ b
+    torch.cuda.synchronize()
+    n += 50
+print(f"  load: {n} BF16 GEMMs of 8192 x 8192 x 8192 in {time.time() - t0:.0f} s")
+'
+# The samples, read with the standard library only: under load = utilization >= 90%.
+PROBE_READ_PY='
+import csv, sys
+rows = [r for r in csv.reader(open(sys.argv[1]))][1:]
+rows = [[c.strip() for c in r] for r in rows if len(r) >= 6]
+def num(x):
+    try:
+        return float(x)
+    except ValueError:
+        return None
+def code(x):
+    try:
+        return int(x, 16)
+    except ValueError:
+        return 0
+loaded = [r for r in rows if (num(r[4]) or 0) >= 90]
+hot = [r for r in rows if code(r[5]) & 0x60]
+reasons = sorted({hex(code(r[5])) for r in loaded})
+def mean(i, rs):
+    v = [num(r[i]) for r in rs if num(r[i]) is not None]
+    return sum(v) / len(v) if v else float("nan")
+temps = [num(r[2]) for r in rows if num(r[2]) is not None]
+tmax = max(temps) if temps else float("nan")
+print(f"  {len(rows)} samples, {len(loaded)} under load: SM {mean(1, loaded):.0f} MHz, power {mean(3, loaded):.0f} W, "
+      f"temperature up to {tmax:.0f} C; reasons under load: {reasons}; "
+      f"thermal slowdown (0x20 / 0x40) in {len(hot)} sample(s)")
+if not loaded:
+    print("  the load never reached the GPU: no verdict")
+    sys.exit(2)
+sys.exit(1 if hot else 0)
+'
+do_probe() {
+  local out; out=$RESULTS/m10_retest_probe.$(date +%Y%m%dT%H%M%S).csv
+  local q=timestamp,clocks.sm,temperature.gpu,power.draw,utilization.gpu,clocks_event_reasons.active
+  if [ -n "$DRY" ]; then
+    dry nvidia-smi --query-gpu=$q --format=csv,noheader,nounits -lms 1000 ">> $out"
+    dry ms python -c BURN_PY "$PROBE_S"; echo dry > "$out"; return 0
+  fi
+  gpu_idle || { el "  the GPU is not idle"; return 1; }
+  echo "timestamp,sm_mhz,temp_c,power_w,util_pct,reasons" > "$out"
+  nvidia-smi --query-gpu=$q --format=csv,noheader,nounits -lms 1000 >> "$out" &
+  local smi=$! rc
+  ms python -c "$BURN_PY" "$PROBE_S"; rc=$?
+  sleep 2; kill "$smi" 2>/dev/null; wait "$smi" 2>/dev/null
+  [ $rc = 0 ] || { el "  the load failed (exit $rc)"; return 1; }
+  el "  samples: $out"
+  python3 -c "$PROBE_READ_PY" "$out"
+}
+
 # ---------------------------------------------------------------- pybench
 do_pybench() {
   # Three interpreters on this instance's CPU: the one every measurement runs on (/opt/venv, uv's
@@ -258,7 +328,8 @@ case $CMD in
   rehearse) step "rehearsal of every piece" do_rehearse;;
   calibrate) do_calibrate;;
   pybench) step "interpreters" do_pybench;;
+  probe) must "thermal probe, ${PROBE_S} s under full load" do_probe;;
   calibrate-piece) do_calibrate_piece "${2:?piece}" "${3:?output file}";;
-  *) el "usage: bash autodl/m10_0.sh check|anchors|rehearse|calibrate|pybench|calibrate-piece PIECE OUT"; exit 2;;
+  *) el "usage: bash autodl/m10_0.sh check|anchors|rehearse|calibrate|pybench|probe|calibrate-piece PIECE OUT"; exit 2;;
 esac
 finish

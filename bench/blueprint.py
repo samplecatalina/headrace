@@ -263,11 +263,16 @@ def run(argv: list[str]) -> int:
             return 3
 
         rows, per_run_gpu = [], []
+        # The timed runs as NVTX ranges, named as bench/offline.py names its own, so that a
+        # profiler can capture just them (nsys --capture-range=nvtx --nvtx-capture=measure).
+        torch.cuda.nvtx.range_push("measure")
         for k in range(a.rounds):
             if a.clear_cache_each_run:
                 clear_prefix_cache(llm)
+            torch.cuda.nvtx.range_push(f"run {k} minisgl")
             t_start = gpu.sample_now()
             r = once(wl["prompts"], wl["output_lens"])
+            torch.cuda.nvtx.range_pop()
             gpu_run = gpu.summary(since=t_start, until=gpu.sample_now())
             per_run_gpu.append(dict(run=k, arm="minisgl", **gpu_run))
             rows.append(dict(
@@ -279,6 +284,7 @@ def run(argv: list[str]) -> int:
                 sm_mhz_mean=gpu_run["sm_mhz"]["mean"],
             ))
             print(" ".join(f"{key}={val}" for key, val in rows[-1].items()), flush=True)
+        torch.cuda.nvtx.range_pop()
 
     os.makedirs(results_dir, exist_ok=True)
     csv_path = f"{results_dir}/{a.out}_blueprint.csv"

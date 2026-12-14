@@ -14,6 +14,10 @@
 #   CALIB        calibration file; default results/h800/m10_0_calibration.json, or the example one
 #                (autodl/m10_calibration.example.json) in a dry run. A rehearsal always uses the
 #                example one, whatever CALIB it inherits (REHEARSAL_CALIB overrides).
+#   M10_SET      empty for M10's own chain; "retest" for autodl/m10_retest.sh, whose boot keeps its
+#                stage markers, quarantine, manifest and file-storage copies apart from the first
+#                ones: $DATA/m10_retest_state, $DATA/m10_retest_quarantine, autodl/m10_retest_manifest,
+#                /root/autodl-fs/m10_retest_results. Exported, so every script a chain starts agrees.
 #
 # Stages (autodl/m10_chain.sh): $STATE/<stage>.DONE holds key=value lines (stage, instance, boot,
 # commit, calibration hash, start, end) and then "file <sha256> <path>" lines for the files the
@@ -33,10 +37,12 @@ if [ -n "$REHEARSAL" ] && [ -z "$DRY" ]; then
   RESULTS=$DATA/rehearsal/m10/results PROF=$DATA/rehearsal/m10/profiling LOGS=$DATA/rehearsal/m10/logs
   export RESULTS PROF LOGS
 fi
-STORE=${STORE:-/root/autodl-fs/m10_results}   # before m9_lib.sh, which defaults it to M9's directory
+M10_SET=${M10_SET:-}; export M10_SET
+SET_TAG=${M10_SET:+_$M10_SET}   # "" or "_retest"
+STORE=${STORE:-/root/autodl-fs/m10${SET_TAG}_results}   # before m9_lib.sh, which defaults it to M9's directory
 # shellcheck source=autodl/m9_lib.sh
 source "$HERE/m9_lib.sh"
-STATE=${STATE:-$DATA/m10_state} QUARANTINE=${QUARANTINE:-$DATA/m10_quarantine}
+STATE=${STATE:-$DATA/m10${SET_TAG}_state} QUARANTINE=${QUARANTINE:-$DATA/m10${SET_TAG}_quarantine}
 # WARMUP_MAX_S: the longest warm-up of every measuring process (bench.offline, bench.blueprint,
 # bench.sglang_spec) in a piece. Warm-up ends as soon as the SM clock settles (bench/sidecar.py
 # warm_up), at the earliest by comparing a pass with the previous pass of the same arm, so a
@@ -80,7 +86,9 @@ plan() {
 
 boot_id() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown; }
 head_commit() { git -C "$REPO" rev-parse HEAD; }
-manifest() { sed -n "s/^$1=//p" "$HERE/m10_manifest" | awk '{print $1}'; }   # manifest KEY
+# MANIFEST: what a boot measures with (autodl/m10_manifest, or autodl/m10_retest_manifest).
+MANIFEST=${MANIFEST:-$HERE/m10${SET_TAG}_manifest}
+manifest() { sed -n "s/^$1=//p" "$MANIFEST" | awk '{print $1}'; }   # manifest KEY
 
 # ---------------------------------------------------------------- dry runs
 if [ -n "$DRY" ]; then
