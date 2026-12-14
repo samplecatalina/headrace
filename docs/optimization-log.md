@@ -434,3 +434,126 @@ The timed spans are short (about 0.9–1.8 s), and the first of the three timing
 - Where sglang's time to first token goes at concurrency 256, and the shared 210–264 ms first-token latency at concurrency 32.
 - The draft step inside a speculative round: a serving measurement stands in for it.
 - Whether the slow Python execution comes from the interpreter build or from the instance's CPU allotment.
+
+## M10 — The 80 GB card: workloads sized for it, the remaining feature tables, and what limits each path
+
+M9 re-ran the earlier workloads unchanged, so on an 80 GB card most of them left the KV pool and the running batch far below what the card holds. M10 re-sizes each comparison so that the pool and the concurrency reach the card's limits (a 592,784-token pool for Qwen3-0.6B, caps up to 1,024 requests), measures on the H800 the feature tables that existed only for earlier platforms (scheduling policies, radix cache and chunked prefill, CUDA Graph × overlap, fused operators, speculative decoding inside sglang), and replaces the hardware counters the container does not allow with timing evidence. Everything ran on one rented H800 PCIe instance: calibration and the pre-merge check in one boot, every comparison in the next one. The C++ core and speculative-decoding pieces were fixed and rerun whole in that same boot. Each comparison ran with its arms alternating, at least five rounds each, in one boot, with its correctness anchor first. Every prediction was committed before the instance was started.
+
+**Thermal slowdown.** From the second boot on, the GPU reported thermal slowdown (`clocks_event_reasons` bit `0x20`, sometimes `0x40`) in 270 of 452 measurement sidecars, reaching 81–90 °C at ≥ 300 W; the same instance had stayed at 56–63 °C under the same power in the earlier boots. Arms within a comparison still alternate in one boot, so ratios stand, but a hotter arm runs at a lower clock. A rule was fixed before any ratio was read: for each arm report the mean SM clock, the peak temperature and the share of timed segments with thermal slowdown. Where both arms throttled and their clocks differ by more than 3%, a comparison is flagged as clock-confounded if it is a tie, if run-to-run spread leaves it unresolved, or if the slower-clocked arm is the worse one by no more than the clock difference. When the slower-clocked arm is the better one, its advantage is a lower bound. Absolute numbers are not compared with M9; ratios are.
+
+### Platform and the pre-merge check
+
+- **Why Python is slower on this instance.** M9 found Python host code 1.6–1.8× slower here than on the L40S node. The same Python benchmark under the project's interpreter and under the distribution's build of the same minor version differs by 5.3%, so the interpreter build is not the cause; by elimination it is the CPU or the container's CPU allotment (`results/h800/m10_0_*`).
+- **The pre-merge check on this card** alternates the baseline and the working commit in one session: comparing a commit with itself moved 0.27%; two injected slowdowns of the decode path moved it 19.89% and 9.91% and both were caught; the real comparison before the measurements passed at 0.996–0.998 (`results/h800/m10_1_gate_*.json`).
+
+### Serving against sglang, sized for 80 GB (genai-bench, 1,024-token prompts, 256 output tokens)
+
+Ratios are this engine's 5-round median over sglang's (FlashInfer backend). *Default* is this engine's reference operators, *fused* is `--fused-ops`. Concurrency 512 and 1,024 put more requests in flight than the pool can hold to completion.
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| Up to 256, the M9 result holds. | 0.6B fused 0.89 / 1.00 / 1.29 at concurrency 1 / 32 / 256; default 0.41 / 0.66 / 1.02. | Fused **0.889 / 1.006 (tie) / 1.282**; default 0.411 / 0.662 / 0.976. 8B fused 0.944 / 1.049 / 1.008 (tie). | As predicted for 0.6B. 8B default at 256 is 0.803, below the predicted 0.95: at a batch of about 245 the default path is 20.3% slower than fused, and where its time goes was not timelined. | `results/h800/m10_2_serving_{06b,8b}.csv` |
+| Past the pool, this engine's mixed prefill keeps the lead. | 0.6B fused 1.35 / 1.33 at 512 / 1,024; 8B fused 1.10. | 0.6B fused **1.187 / 1.008 (tie)**; default 0.919 / **0.758**. 8B fused **0.916 / 0.881**; default 0.728 / 0.709. | Wrong. Once the pool is full this engine preempts 3.6–5.8× as often as sglang retracts (0.6B at 1,024: 270–341 preemptions per period against 62–70). Recomputed prefill is at most 9–15% of the prefill tokens here, 1.6–3.2% there. On 8B both engines compute nearly the same prefill, and this engine outputs 8–12% less. This engine admits a request when its prompt plus one token fits and has no feedback; sglang estimates each running request's remaining length and raises the estimate after every retraction (its log: `new_token_ratio 0.5194 -> 0.7812`). | same; server logs |
+| sglang's first-token latency at 256 (1.7 s in M9) sits in its scheduler queue. | — | Its own request metrics give a mean time to first token of 199.8 ms (43.6 ms queued, 34.6 ms prefill) against a client-side p50 of 1,666.2 ms. | About 1.47 s is outside its scheduler: HTTP entry, tokenization or streaming. This engine's p50 is 0.17–0.28 s through the same client. Which stage it is was not split. | `results/h800/m10_2_diag_sglang_metrics.csv` |
+| A stub server that answers instantly gives the client-side floor of time to first token. | — | The stub plus client saturate at about 55 requests/s at every concurrency, so from 32 up its latency is its own queue (Little's law: 256 / 56.6 = 4.5 s, measured 4.8 s). At concurrency 1 the floor is 4.0 ms. | Only the concurrency-1 floor is usable. The stub's own throughput should have been measured first. | `results/h800/m10_2_ttft_stub.csv` |
+
+**Clocks.** In the 8B fused-versus-sglang cells at 256 / 512 / 1,024 this engine's arm ran 6–10% slower clocks than sglang's, plausibly because it recomputes more prefill. Bounding throughput as at most proportional to clock, at matched clocks the deficit at 512 lies between 1% and 8%, at 1,024 between 6% and 12%, and the tie at 256 could become a lead of up to 12%. The default-operator deficits (0.71–0.76) hold under the same bound. A matched-clock rerun of these cells is planned.
+
+### Feature ablations, sized for 80 GB (serving, concurrency 256 / 512 / 1,024)
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| CUDA Graphs' gain keeps shrinking with batch. | 0.6B +11 / +6 / +6%; 8B +3 / +2 / +2%. | 0.6B **+8.3 / −0.6 / −0.4%**; 8B +0.4 / **−2.1 / −2.6%**. | Negative past 256. The running batch is about 394 there and graph buckets are powers of two, so 394 rows run as 512 (inferred; the engine-level sweep below, at exactly 512, still gains +1.9%). Denser buckets above 256 would remove it. | `results/h800/m10_3_cuda_graph_*.csv` |
+| Overlap's gain grows with batch, because the host path does. | 0.6B +47 / +55 / +55%; 8B +20 / +22 / +22%. | 0.6B **+44 / +58 / +58%**; 8B +20%. Timeline at a cap of 512: GPU busy 74.9% → 95.7%, idle per step 10.98 → 1.55 ms. | As predicted; the largest single feature on this card. | `m10_3_overlap_*.csv`; `profiling/h800/m10_3_06b_overlap_*` |
+| Chunked prefill cuts time to first token at every load. | 0.6B −93 / −50 / −20%; 8B −75 / −25 / −25%. | 0.6B **−93 / −26 / +3%**; 8B −93 / **+21** / −5%. | Right below the pool, not past it. With 2,048-token chunks a step admits about two 1,024-token prompts, which caps the sustained batch near 394; without chunking the batch reaches 515 and preempts (about 670 times per period at 1,024). Past the pool, time to first token is queueing either way. | `m10_3_chunked_*.csv` |
+
+### The C++ core at 80 GB
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| The host path stays linear in batch up to 1,024. | Python 3.6 / 7.3 / 14.5 ms, C++ 1.8 / 3.5 / 6.9 ms at batch 248 / 512 / 1,024. | Python 3.552 / 7.181 / 14.331, C++ 1.831 / 3.666 / 7.296 (ratio 0.516 / 0.510 / 0.509). Slopes 13.90 and 7.05 µs per request. | As predicted; no quadratic term. | `results/h800/m10_4_host_breakdown_*.json` |
+| End to end, overlap hides the host path. | A tie at caps 256 / 512 / 1,024. | 0.9982 / 1.0042 / 0.9969, all ties. | As predicted, though the decode step is 22–25 ms, not the predicted 30–40. | `m10_4_block_backend_{256,512,1024}.csv` |
+| A tree twice as large makes Python eviction costlier under eviction pressure. | +20% to +60% (+38%). | **+27.80%** (paired +25.8% to +29.1%), against +20.76% in M9. | Within range. The single-eviction timing used the tool's own 335,000-token pool, so it repeats M9 (1.736 ms → 12.90 µs) instead of measuring an 80 GB tree. | `m10_4_radix*.csv`, `*.json` |
+
+### Speculative decoding to a cap of 256 (Qwen3-8B target, Qwen3-0.6B draft)
+
+A fourth process per cap runs the plain engine with radix and overlap off, the same feature set as the speculative path, to separate speculation's own cost from what the speculative path gives up.
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| Caps 1–64 repeat M9; past 64 the fused path also falls below 1. | MT-Bench fused 1.57 → 1.05 (caps 1 → 64), 0.93 / 0.80 at 128 / 256; crossover at 128. | **1.583 → 1.028, 0.807 / 0.644**; random prompts 1.767 → 1.069, 0.926 / 0.894. Crossover at 128 on both. Within 2.3% of M9 at caps 1–64, identical acceptance. | Right, except MT-Bench at 256 is below the range. | `results/h800/m10_5_*.csv` |
+| Much of the large-cap loss is what the speculative path turns off (radix, overlap). | Against the same-feature plain engine, about 1.0 at cap 256. | **0.842** on MT-Bench, 0.951 on random prompts. The plain engine with radix and overlap ÷ without: 1.306 on MT-Bench, 1.064 on random. | Direction right: about 60% of MT-Bench's loss at 256 (in log terms) is radix and overlap. But that share comes from MT-Bench's 80 questions repeating (1,024 requests, hit rate 0.82), which a real service would not see; speculation itself still loses 16%. | same |
+| A draft forward costs about a fifth of a verify. | Per draft forward ÷ verify 0.22 / 0.15 at caps 1 / 64. | **0.202 / 0.183** (GPU time). At cap 1: verify 10.20 ms ≈ 1.04 plain decode steps, four draft forwards 8.24 ms = 0.81 of a verify; 3.06 tokens per round → 1.55×, as measured. | As predicted. A free draft would give about 2.9×; the draft costs half the gain. | `profiling/h800/m10_5_draft_c{1,64}.nsys-rep` |
+| Self-drafting (draft = target) bounds acceptance. | 0.95–1.00. | 0.981–0.991; cap 32 within 0.005 of cap 1. | As predicted. | `m10_5_self.csv` |
+| Acceptance carries across platforms. | Within 0.03 of the L40S rows. | Within 0.03 at caps ≥ 4; 0.09–0.12 lower at caps 1–2 on fused operators. | Caps 1–2 run only 8 requests, and on random-token prompts single requests diverge between operator implementations (the reference and fused operators differ by 0.06 at the same caps). | `m10_5_l40s_random_*.csv` |
+
+### Against mini-sglang at 80 GB
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| With a pool large enough for both, the admission difference vanishes and the engines tie. | Fused on: 0.92–1.03 across five workloads at caps 256 / 1,024. | unique **1.519 / 1.569**, chat **1.477 / 1.346**, chat128 1.492 / 1.390, mixed 1.026 / 1.024, cold 1.062 / 1.297. No preemptions in any cell. | Wrong where the batch is large. Configurations match item by item (pool, cap, largest graph bucket, prefill budget, attention backend). The difference is all in step time: at large batches mini-sglang's GPU is less busy (unique at 1,024: 258.6 against 306.9 W, 41.4% against 64.6% memory in use), and its throughput does not rise with batch (29,278 → 23,529 → 25,777 tok/s at batch 112 / 222 / 843, against 26,887 → 35,731 → 40,446 here). Its source, at page size 1, makes about nine torch calls per request per step on the host, which would make it host-bound above a batch of about 200 (inferred from the source; no timeline of it yet). Where both GPUs are busy (mixed, cold at 256) the ratio is 1.02–1.06. | `results/h800/m10_6_bp_*` |
+| Unfused over mini-sglang. | — | 0.48 → 0.90 against M9: this engine ×1.51 (fixed latency amortized over a larger batch), mini-sglang ×0.80. | — | same |
+
+### Scheduling policies
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| The L40S policy rows hold on the H800. | Cache-aware ÷ FCFS +42% / +20% / +20% in 41k / 102k / 354k pools. | **+50.2% / +24.9% / +23.9%** (L40S +44.0 / +31.0 / +30.8%). The mean decode batch and hit rate of every policy are identical to the L40S rows to two decimals. | Right. A one-shot arrival is scheduled identically on both cards, so the difference is only per-step time. | `results/h800/m10_7_policy_{large,small}.csv` |
+| Shortest-job-first buys the median with the tail, on any card. | TTFT p50 −97% to −99.7%, p95 +100% to +250%. | p50 **−99.25% / −98.48%**, p95 +196% / +205% (41k / 102k pools). | As predicted. | `m10_7_policy_http.csv` |
+| At 80 GB (development-GPU workload shape, cap 1,024), cache-aware's gain fades once the pool holds the queue. | +25% at ρ = 5.24 falling to ±3% at ρ = 1.10; convergence (ratio within 0.98–1.02) at ρ 1.1–2.0. | **1.364 / 1.307 / 1.186 / 1.121 / 1.060 / 1.056 / 0.978** at ρ = 5.24 / 3.93 / 2.75 / 1.97 / 1.50 / 1.10 / 0.32. | Larger and longer-lasting than predicted. The ratio jumps over the 0.98–1.02 band between 1.10 and 0.32, so by the definition it never converges; interpolating to 1.0 gives ρ ≈ 0.54. Above ρ 2.75 the pool binds: FCFS runs a batch of 294 with hit rate 0.39 and computes 4.13 M prefill tokens against 1.58 M. | `m10_7_policy_scaled.csv` |
+
+Why cache-aware is still 25% faster when the pool holds everything was settled by a per-step timeline (see memory traffic below): decode steps are 3% apart; cache-aware admits a whole group at once, so prefill lands in 120 mixed steps instead of FCFS's 203, and a mixed step (eager, host-bound) takes 3.2× a decode step. Shortest-job-first's long-request p99 barely moves in the one-shot runs because it equals the time to finish the whole batch; the serving runs (continuous arrival, p95 +200%) show the cost.
+
+### Radix cache and chunked prefill, engine level, 80 GB pool
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| Radix saves prefill and lets more requests fit; the two can be separated by a load that fits without it. | 2.5–5.5× at ρ 2.25, 1.6–3.2× when it fits without radix. | **2.737× and 2.769×**. | The fit term is about zero: without radix the running batch is held near 56 by chunked admission (two 1,088-token prompts per step), never by the pool. All the gain is skipped prefill. | `results/h800/m10_8_radix_{burst,fits}.csv` |
+| At low load, radix shortens time to first token by the prefill it skips. | 0.25–0.7 of the time without (4060 0.42). | **0.754** (27.0 against 35.8 ms). | Prefill of 1,088 tokens takes about 11 ms here; the remaining ~27 ms does not depend on prompt length (not split further). | `m10_8_radix_rate.csv` |
+| Chunking lowers the ITL tail when long prompts arrive among short ones. | 512-token chunks: ITL p99 15–50% below unchunked; 2,048 no worse than unchunked; ITL max 3–10× lower. | ITL p99 **20.3 / 42.8 / 349.5 ms** (512 / 2,048 / off); ITL max 26.8 / 46.8 / 6,791 ms. | Direction right, one to two orders larger. Without chunking the engine runs prefill-only steps while requests wait and the pool has room, and decoding requests stall; with a 590k-token pool these runs are long. The load also exceeded capacity: the long prompts were 82% of the prefill tokens, and the arrival rate was set from short-request capacity. | `m10_8_chunked_mixed.csv` |
+| Chunking costs no throughput on a burst of prefill. | 512-token chunks ≥ unchunked throughput; ITL p99 4–15× lower. | 2,048: **1.001** (a tie), ITL p99 30.1 against 1,731 ms. 512: **0.414**. | 512-token chunks are too small for this card: each step admits about 15 rows and the fixed per-step cost dominates. 2,048 is the right default here; 512 suited the 8 GB card. | `m10_8_chunked_burst.csv` |
+
+### CUDA Graph × overlap, engine level, caps 1 to 1,024
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| Graphs save launch time, a fixed cost per step, so the gain falls with batch. | 0.6B +150% at cap 1 to a tie at 1,024; 8B +35% to a tie at 512. | 0.6B **+219% → +0.8%**, 8B **+48.9% → −0.3%**. Under 2% from cap 512 (0.6B) and 256 (8B). | As predicted. With the batch exactly on a bucket (512) the gain stays positive, unlike the serving case above. | `results/h800/m10_9_*.csv` |
+| Without graphs, overlap has more host time to hide. | 0.6B at small caps +10% to +40% with graphs off. | **−2.0% to +1.8%** with graphs off, against +3.7% to +7.9% with graphs on; equal from cap 256. | Wrong. Overlap hides scheduling and postprocessing, but eager launches run on the same host thread; with small eager batches that thread is already saturated, so there is no idle time to prepare the next step. Graphs first; then overlap has something to hide. | same |
+| Overlap's gain grows with the host path. | 0.6B +14% to +32% at caps 256–1,024. | +14.9 / +19.5 / +30.9%; 8B +5.4 / +6.0 / +9.7%. | As predicted. | same |
+
+### Fused operators, engine level (caps 8 / 32 / 128), and the decode step at batch 8
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| With the SM clock lower than the L40S's, unfused small kernels cost more, so fusing gains more. | 0.6B +105 / +75 / +35%; 8B +27 / +20 / +14% (L40S +57 / +36 / +18% and +13 / +9 / +10%). | 0.6B **+122 / +89 / +49%**; 8B **+37 / +32 / +28%**. | Right, larger at 8B. Per-class kernel time at batch 8: GEMMs are 1.8× (0.6B) and 2.6× (8B) faster than on the L40S, close to the bandwidth ratio; each of the ~1,400–1,850 small kernels is 1.4× slower, the clock ratio. The unfused 0.6B step is as long as on the L40S (5.545 against 5.435 ms). Fusing removes about 80% of the small kernels. | `results/h800/m10_10_*.csv`; `profiling/h800/m10_10_*_nodes.nsys-rep` |
+| With fused operators the step is shorter, so overlap hides relatively more. | 0.6B +7–15 / +10–20 / +15–30%. | +9.5 / +14.0 / +18.2% (reference operators +4.7 / +7.6 / +13.6%, matching M9 within 1.4 points). | As predicted. | `m10_10_overlap_{ref,fused}.csv` |
+| This engine's fused step is close to sglang's. | 0.9–1.15 of sglang's GPU step. | 1.091 (0.6B, 2.411 against 2.209 ms), 1.021 (8B, 10.648 against 10.432 ms). Same GEMM count; the gap is in the remaining small kernels. | As predicted. | timelines above |
+
+On this card cuBLAS GEMM kernels are named `nvjet_*`; a kernel classifier written for Ada counts them as "other".
+
+### Memory traffic without counters (timing inference)
+
+The container refuses GPU performance counters (`ERR_NVGPUCTRPERM`) for both Nsight Compute and Nsight Systems' GPU metrics, so the questions the development GPU's counters answered are answered here by controlled timing. These are inferences, not measurements of bytes.
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| Shared-prefix decode attention reads shared blocks from L2. Criteria fixed in advance: (1) a shared layout runs as fast as an unshared one with the same unique bytes; (2) its time per unique byte bends where unique bytes pass the 50 MiB L2; (3) flushing L2 before each launch changes nothing. | All three hold. | (1) fails: the shared layout is 2.2–20× slower than the unshared one with the same unique bytes. (2) no bend: the shared layout takes 285–336 µs for 20 to 272 MiB of unique bytes. (3) holds (−7.2% to +3.1%). | By the criteria, not supported. Read afterwards: the unshared layouts run exactly at the measured copy bandwidth (272.2 MiB in 154.4 µs predicted, 154.36 µs measured; 1,040 MiB at 1.90 TB/s), while the shared layout processes its 1,040 logical MiB at 1.8–2.1× that rate. More than half of what it reads cannot come from DRAM. Its time is set by the logical bytes on the L2 side, not by DRAM, which is why criterion (1), written for a DRAM-bound card, fails. Unshared ÷ shared is 1.94 here against 4.1 on the development GPU: the faster DRAM leaves L2 less to save. | `results/h800/m10_11_decode_sharing.csv` |
+| Per-step attention time follows unique KV tokens better than logical ones. | Better by more than 0.1 in R². | No: within each policy, decode-step attention follows logical tokens (R² 0.95 / 0.97); unique tokens fit no better. | Not supported. Across policies the cache-aware run reads each logical byte faster (160% of copy bandwidth against 120%), but saves only about 0.24 ms per decode step; its advantage is the count of mixed steps (above). | `results/h800/m10_11_step{kv,attn}_*.csv`; `profiling/h800/m10_11_stepkv_*` |
+| Large projection GEMMs run near DRAM bandwidth. | 8B gate / up / down 65–90% of copy bandwidth at batch 1; 0.6B 15–50%. | 8B **96 / 96 / 91%**, q / o 81.5%, k / v about 40%; 0.6B 19–45% (merged qkv 53%, gate_up 65%). In the batch-8 decode timeline the 8B GEMMs run at 92–95%. | Above the predicted range for the large 8B GEMMs. Little is left to gain in them; small matrices are held by fixed launch cost. | `results/h800/m10_11_gemm_bw.csv` |
+
+### Speculative decoding inside sglang (8B target, 65,536-token pool, caps 1 to 64)
+
+| Hypothesis | Prediction | Measured | Difference | Evidence |
+|---|---|---|---|---|
+| Same algorithm (two models): with this engine's plain path 11% slower than sglang's at concurrency 1 (M9), the ratio sits near 1. | Random 0.97, MT-Bench 1.02; 0.9–1.1 at cap 64. | Random **0.977 → 1.262**, MT-Bench **1.123 → 1.439** (caps 1 → 64). | Right at small caps, wrong at large ones. Offline, both plain paths run at the same speed at concurrency 1 (101.4 against 101.4 tok/s), so the 11% was the serving path. sglang's two-model speedup falls faster (1.69 → 0.82) than this engine's (1.65 → 1.00): this engine switches to γ = 2 at larger caps, and at the same γ = 4 it is still 20–34% faster at cap 64 with similar tokens per round. Why sglang's round costs more at large batches was not timelined. | `results/h800/m10_12_*.csv` |
+| EAGLE-3 beats sglang's two-model path on conversational text, as on the L40S. | Faster by 0–20% on MT-Bench; slower on random prompts. | **+20% to +31%** on MT-Bench; 0.83–0.94 on random prompts. Against this engine's two-model path: 1.138 at cap 1, a tie at 32, 0.877 at 64. | Larger than on the L40S (+6% to +17%): the 0.6B draft is relatively more expensive on this card (0.81 of a verify, above), and the EAGLE-3 head is one layer. | same |
+| The largest tree is still the best shape at cap 1. | (5, 8, 32) at 1.9–2.6×. | 2.349× at cap 1, 1.798× at 8; at cap 32 it drops to 0.815× and (3, 4, 8) is best at 1.297×. A second head (AngelSlim) yields 0.73–0.81 of the first's tokens per round. | Right. At cap 32 the 32-token tree verifies about 1,024 rows per step and its arm ran at 1,281 MHz (1,593 MHz at cap 8); even at matched clocks it would stay below (3, 4, 8), but whether it falls below the plain engine is clock-confounded. | `m10_12_tree.csv` |
+
+sglang 0.5.10's two-model path fails at caps 2 and 4 on random prompts, here as on the L40S: its batch merge concatenates the target's 4,096-wide hidden states with the draft's 1,024-wide ones.
+
+### Not measured
+
+- Where sglang's first-token time goes outside its scheduler at concurrency 256, and why its speculative round is costlier at large batches.
+- A timeline of mini-sglang at large batches, which would confirm or refute the host-bound reading.
+- The 8B default-operator path at batch 256.
+- The clock-confounded cells above at matched clocks.
