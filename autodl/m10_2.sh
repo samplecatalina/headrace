@@ -2,7 +2,7 @@
 # The serving caliber against sglang 0.5.10 with pools near the full 80 GB, on one H800 instance,
 # as the chain's m10_2 stage (also runs alone). Derived from autodl/m9_2.sh.
 #
-#   bash autodl/m10_2.sh [serving] [diag] [timelines] [retest] [timeline_8b]   (default: the first three)
+#   bash autodl/m10_2.sh [serving] [diag] [timelines] [retest] [bridge] [timeline_8b]   (default: the first three)
 #
 # serving    Qwen3-0.6B, then Qwen3-8B (every session of one model before the other's). Four
 #            servers -- this engine on its reference operators (miniserve) and on its fused
@@ -34,6 +34,12 @@
 #            Qwen3-0.6B, fused against sglang-default at 1,024; the servers, settings and load of
 #            serving, the two servers of a model rotated for ROUNDS rounds, each slot loading every
 #            level of its model in turn -> m10_2_retest_serving_8b, m10_2_retest_serving_06b.
+# bridge     Measured on a later instance (autodl/m10_retest.sh), as a group of its own: a pair that
+#            ran cleanly on the instance of serving (both servers at the same SM clock, no thermal
+#            slowdown), measured again so that the ratios of the retest groups on the later instance
+#            can be set against the earlier one's. Qwen3-0.6B, this engine on its fused operators
+#            against sglang at concurrency 1 / 32, the servers, settings and load of serving, the two
+#            servers rotated for ROUNDS rounds -> m10_2_bridge_serving_06b.
 # timeline_8b  The timelines part on Qwen3-8B (pool POOL_8B, 512 MiB attention workspace) at batch 256
 #            with 128 output tokens, both operator paths, node-level nsys, one process per arm ->
 #            profiling: m10_2_decode256_8b_<fused_off|fused_on> (run by autodl/m10_retest.sh).
@@ -47,7 +53,7 @@
 #
 # M10_ANCHORED=1 (set by autodl/m10_retest.sh once its anchors stage, which runs both of these test
 # runs, has passed in this boot): the anchor is not run again here.
-# REHEARSAL=1: no anchor, one round, concurrency 1 / 32 / 1,024 (retest: 1,024 only), 1 minute and at most 2,048
+# REHEARSAL=1: no anchor, one round, concurrency 1 / 32 / 1,024 (retest: 1,024 only; bridge: 1 / 32), 1 minute and at most 2,048
 # requests per level with a 10 s warm-up (bench.serving refuses a warm-up of half the run or
 # more), the stub at concurrency 32 / 1,024, sglang's metrics at 32, the timeline at batch 32 with
 # 32 output tokens. The highest level of the measurement is rehearsed because it is the one that
@@ -61,7 +67,7 @@ source "$HERE/m10_lib.sh"
 PARTS=${*:-serving diag timelines}
 part() { [[ " $PARTS " == *" $1 "* ]]; }
 for p in $PARTS; do
-  case $p in serving|diag|timelines|retest|timeline_8b) ;; *) echo "unknown part $p (serving, diag, timelines, retest, timeline_8b)"; exit 2;; esac
+  case $p in serving|diag|timelines|retest|bridge|timeline_8b) ;; *) echo "unknown part $p (serving, diag, timelines, retest, bridge, timeline_8b)"; exit 2;; esac
 done
 
 SERVERS="miniserve miniserve-fused sglang sglang-default"
@@ -76,6 +82,7 @@ else
   RT_8B_LEVELS="256 512 1024" RT_06B_LEVELS=1024 TL8_BATCH=256 TL8_OUTPUT=128
 fi
 RT_8B_SERVERS="miniserve-fused sglang" RT_06B_SERVERS="miniserve-fused sglang-default"
+BR_SERVERS="miniserve-fused sglang" BR_LEVELS="1 32"
 RUN_ID=$(date +%Y%m%dT%H%M%S)
 LOG=$LOGS/m10_2_$RUN_ID.log
 exec > >(tee -a "$LOG") 2>&1
@@ -177,6 +184,19 @@ if part retest; then
       # shellcheck disable=SC2086
       for engine in $(rotation "$r" $servers); do serve "$engine" "m10_2_retest_serving_$TAG" "$levels"; done
     done
+  done
+  stop_server
+fi
+
+# The bridge group: the same pair on another instance, at the two levels where both servers ran at
+# the same clock without thermal slowdown on the first one.
+if part bridge; then
+  conditions
+  use_model 0.6B
+  for r in $(seq 1 "$ROUNDS"); do
+    el "bridge, 0.6B: round $r of $ROUNDS, concurrency $BR_LEVELS"
+    # shellcheck disable=SC2086
+    for engine in $(rotation "$r" $BR_SERVERS); do serve "$engine" "m10_2_bridge_serving_06b" "$BR_LEVELS"; done
   done
   stop_server
 fi

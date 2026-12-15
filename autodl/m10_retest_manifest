@@ -1,12 +1,13 @@
 # What the retest boot (autodl/m10_retest.sh) measures with; autodl/m10_0.sh check refuses to start
 # otherwise. The keys of autodl/m10_manifest, and one more:
-# head: the commit the retest runs at, named by the tag m10-retest, put on it when the boot's bundle
-#       is cut (after every prediction for it is recorded).
+# head: the commit the retest runs at, named by its tag, put on it when the boot's bundle is cut
+#       (after every prediction for it is recorded): m10-retest for the first boot, m10-retest-f for
+#       the boot on another instance, which adds the fingerprint and bridge stages.
 # gate_ref: the merge gate's reference, as for M10's own boot.
 # image: the saved instance image the boot must start from ($DATA/IMAGE_ID).
 # calib: the first 16 hex digits of the sha256 of results/h800/m10_0_calibration.json, the calibration
 #       every M10 group was sized from: the groups measured again must have the same pools.
-head=m10-retest
+head=m10-retest-f
 gate_ref=e7efe4ddc21169cec434bfb2ad410ecb72c1f3b7
 image=miniserve-h800-cuda12.9
 calib=fde3f7a135db0d23

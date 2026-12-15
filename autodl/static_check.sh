@@ -209,12 +209,17 @@ retest() {
   local data=$TMP/dry-retest bad=0 s
   RETEST_OUT=$TMP/retest.out
   DRY=1 DATA=$data GRACE_S=0 bash autodl/m10_retest.sh > "$RETEST_OUT" 2>&1 || { tail -20 "$RETEST_OUT"; return 1; }
-  for s in check probe anchors rehearsal m10_1 retest_2 retest_12 retest_6 round_12 timeline_6 cache_6 extra_7 stepkv_7 timeline_2; do
+  for s in check probe anchors rehearsal m10_1 fingerprint bridge_2 retest_2 retest_12 retest_6 round_12 timeline_6 cache_6 extra_7 stepkv_7 timeline_2; do
     [ -f "$data/m10_retest_state/$s.DONE" ] || { echo "  stage $s not done"; bad=1; }
   done
   [ ! -e "$data/m10_state" ] || { echo "  the retest wrote into M10's own state directory"; bad=1; }
   expect 1 'BURN_PY 300' || bad=1
   expect 5 'pytest' || bad=1   # the anchors stage's five test runs, and no other
+  expect 1 'bench\.roofline --results-dir [^ ]+ --out m10_retest_roofline$' || bad=1
+  expect 1 'pybench\.py compare --interp venv=[^ ]+ --rounds 5 --out [^ ]+/m10_retest_pybench\.json$' || bad=1
+  expect 5 'bench\.serving .*--label miniserve-fused .*--out m10_2_bridge_serving_06b .*--concurrency 1 32$' || bad=1
+  expect 5 'bench\.serving .*--label sglang .*--out m10_2_bridge_serving_06b .*--concurrency 1 32$' || bad=1
+  expect 10 'bench\.serving .*m10_2_bridge_serving' || bad=1
   expect 5 'bench\.serving .*--label miniserve-fused .*--out m10_2_retest_serving_8b .*--concurrency 256 512 1024$' || bad=1
   expect 5 'bench\.serving .*--label sglang .*--out m10_2_retest_serving_8b .*--concurrency 256 512 1024$' || bad=1
   expect 5 'bench\.serving .*--label miniserve-fused .*--out m10_2_retest_serving_06b .*--concurrency 1024$' || bad=1

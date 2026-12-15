@@ -22,7 +22,12 @@
 #   rehearsal   commit  the gate and every measuring stage with reduced parameters; a stage that fails
 #                       is skipped at this commit, a failing gate stops the chain
 #   m10_1       boot    the merge gate (autodl/m10_1.sh): not passing stops the chain
-#   then once each, in order of what a retest can change most:
+#   then once each: first what the readings of this instance are set against (when the retest runs on
+#   another instance than the groups it repeats), then in order of what a retest can change most:
+#     fingerprint autodl/m10_0.sh fingerprint       copy, read and GEMM rates; the pure-Python
+#                                                   micro-benchmark      m10_retest_roofline*, m10_retest_pybench*
+#     bridge_2    autodl/m10_2.sh bridge            0.6B fused / sglang at 1 and 32, a pair that ran
+#                                                   cleanly on the earlier instance       m10_2_bridge_*
 #     retest_2    autodl/m10_2.sh retest            8B fused / sglang at 256, 512, 1,024; 0.6B fused /
 #                                                   sglang-default at 1,024               m10_2_retest_*
 #     retest_12   autodl/m10_12.sh retest           MT-Bench cap 32: the tree (5,8,32) and its plain
@@ -58,6 +63,8 @@ export STATE QUARANTINE MANIFEST PROBE_S=${PROBE_S:-300}
 
 # The measuring stages: name|timeout hours (three times the estimate, at least 2)|file prefixes|script and part.
 STAGES=(
+  "fingerprint|2|m10_retest_roofline,m10_retest_pybench|m10_0.sh fingerprint"
+  "bridge_2|3|m10_2_bridge_|m10_2.sh bridge"
   "retest_2|6|m10_2_retest_|m10_2.sh retest"
   "retest_12|3|m10_12_retest_|m10_12.sh retest"
   "retest_6|3|m10_6_retest_|m10_6.sh retest"

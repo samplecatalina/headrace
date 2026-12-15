@@ -22,6 +22,12 @@
 #                                     results/h800/m10_retest_probe.<time>.csv; fails if any sample
 #                                     shows a thermal slowdown (0x20 software, 0x40 hardware), or if
 #                                     the load never reached the GPU
+#   bash autodl/m10_0.sh fingerprint  the platform numbers a group measured again on another instance is
+#                                     set against: the copy, read and GEMM rates (bench.roofline) into
+#                                     results/h800/m10_retest_roofline.csv, and the pure-Python
+#                                     micro-benchmark under the interpreter every measurement runs on
+#                                     into results/h800/m10_retest_pybench.json (the earlier instance's
+#                                     are m9_1_roofline.csv and m10_0_pybench.json)
 #   bash autodl/m10_0.sh calibrate-piece PIECE OUT
 #                                     the p_full items PIECE registered that the calibration stage's
 #                                     parts lack, measured now and assembled with those parts into
@@ -295,6 +301,20 @@ do_probe() {
   python3 -c "$PROBE_READ_PY" "$out"
 }
 
+# ---------------------------------------------------------------- fingerprint
+# do_fingerprint: bench.roofline as M9's platform stage ran it, under its own name, then the
+# micro-benchmark under this engine's interpreter only (the one every measurement runs on). With
+# REHEARSAL=1 both run briefly.
+do_fingerprint() {
+  local py rf=() pb=(--rounds 5)
+  py=$(readlink -f /opt/venv/bin/python 2>/dev/null || echo /opt/venv/bin/python)
+  [ -n "$REHEARSAL" ] && rf=(--iters 5 --warmup-min-s 5 --warmup-max-s 20 --settle-iters 2) && pb=(--rounds 1 --scale 0.05)
+  ms python -m bench.roofline --results-dir "$RESULTS" --out m10_retest_roofline "${rf[@]}" || return 1
+  ms python3 -I "$REPO/bench/pybench.py" compare --interp "venv=$py" "${pb[@]}" --out "$RESULTS/m10_retest_pybench.json" || return 1
+  [ -n "$DRY" ] && return 0
+  el "  roofline: $RESULTS/m10_retest_roofline.csv; pybench: $RESULTS/m10_retest_pybench.json"
+}
+
 # ---------------------------------------------------------------- pybench
 do_pybench() {
   # Three interpreters on this instance's CPU: the one every measurement runs on (/opt/venv, uv's
@@ -329,7 +349,8 @@ case $CMD in
   calibrate) do_calibrate;;
   pybench) step "interpreters" do_pybench;;
   probe) must "thermal probe, ${PROBE_S} s under full load" do_probe;;
+  fingerprint) must "platform fingerprint (roofline, interpreter)" do_fingerprint;;
   calibrate-piece) do_calibrate_piece "${2:?piece}" "${3:?output file}";;
-  *) el "usage: bash autodl/m10_0.sh check|anchors|rehearse|calibrate|pybench|probe|calibrate-piece PIECE OUT"; exit 2;;
+  *) el "usage: bash autodl/m10_0.sh check|anchors|rehearse|calibrate|pybench|probe|fingerprint|calibrate-piece PIECE OUT"; exit 2;;
 esac
 finish
