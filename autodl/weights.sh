@@ -16,7 +16,9 @@ source "$HERE/env.sh"
 source "$HERE/lib.sh"
 REPO=${REPO:-$(cd "$HERE/.." && pwd)}
 STORE=${STORE:-/root/autodl-fs/miniserve-weights}
-MANIFEST=${MANIFEST:-$HERE/weights.sha256}
+# WEIGHTS_MANIFEST, not MANIFEST: the M10 chains export MANIFEST for their own manifest, which a
+# caller of this script would otherwise pass on as the list of weight files.
+WEIGHTS_MANIFEST=${WEIGHTS_MANIFEST:-$HERE/weights.sha256}
 HUB=$HF_HOME/hub
 mode=download; models=()
 for a in "$@"; do case $a in --verify|--backup|--restore|--link) mode=${a#--};; *) models+=("$a");; esac; done
@@ -40,7 +42,7 @@ verify() {
     if [ ! -e "$f" ]; then echo "  missing $repo $file"; bad=$((bad + 1)); continue; fi
     got=$(sha256sum "$(readlink -f "$f")" | cut -d' ' -f1)
     if [ "$got" = "$sum" ]; then n=$((n + 1)); else echo "  MISMATCH $repo $file: $got"; bad=$((bad + 1)); fi
-  done < "$MANIFEST"
+  done < "$WEIGHTS_MANIFEST"
   echo "  $n file(s) match, $bad bad"
   [ $bad = 0 ] && [ $n -gt 0 ]
 }

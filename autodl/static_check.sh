@@ -215,6 +215,11 @@ retest() {
   [ ! -e "$data/m10_state" ] || { echo "  the retest wrote into M10's own state directory"; bad=1; }
   expect 1 'BURN_PY 300' || bad=1
   expect 5 'pytest' || bad=1   # the anchors stage's five test runs, and no other
+  # weights.sh under the retest chain's exported MANIFEST still reads the weight list (no weights here:
+  # every EAGLE-3 head is reported missing by name, not as an empty line of another manifest).
+  local wv; wv=$(MANIFEST=autodl/m10_retest_manifest HF_HOME=$TMP/no-hf bash autodl/weights.sh --verify Tengyunw/qwen3_8b_eagle3 2>&1)
+  grep -q 'missing Tengyunw/qwen3_8b_eagle3 pytorch_model.bin' <<< "$wv" && ! grep -qE 'missing +$' <<< "$wv" \
+    || { echo "  weights.sh read another manifest under the chain's MANIFEST:"; echo "$wv" | tail -5; bad=1; }
   expect 1 'bench\.roofline --results-dir [^ ]+ --out m10_retest_roofline$' || bad=1
   expect 1 'pybench\.py compare --interp venv=[^ ]+ --rounds 5 --out [^ ]+/m10_retest_pybench\.json$' || bad=1
   expect 5 'bench\.serving .*--label miniserve-fused .*--out m10_2_bridge_serving_06b .*--concurrency 1 32$' || bad=1
