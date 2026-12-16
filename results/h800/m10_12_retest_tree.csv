@@ -1,0 +1,6 @@
+run_id,run,arm,engine,workload,requests,prompt_tokens,kv_pool_tokens,max_running,output_tok_s,span_s,output_tokens,spec_tokens_per_round,spec_algorithm,spec_steps,spec_topk,spec_draft_tokens,draft_head,sm_mhz_mean,sglang_version,git_commit
+20261215T121044,0,eagle3,sglang,mtbench,128,10247,65536,32,2058.6,12.876,26507,3.8947,EAGLE3,5,8,32,tengyunw,1464.0,0.5.10,d35ed5b0339d
+20261215T121044,1,eagle3,sglang,mtbench,128,10247,65536,32,2059.1,12.873,26507,3.8947,EAGLE3,5,8,32,tengyunw,1471.2,0.5.10,d35ed5b0339d
+20261215T121044,2,eagle3,sglang,mtbench,128,10247,65536,32,2050.6,12.926,26507,3.8947,EAGLE3,5,8,32,tengyunw,1467.6,0.5.10,d35ed5b0339d
+20261215T121044,3,eagle3,sglang,mtbench,128,10247,65536,32,2049.5,12.933,26507,3.8947,EAGLE3,5,8,32,tengyunw,1466.88,0.5.10,d35ed5b0339d
+20261215T121044,4,eagle3,sglang,mtbench,128,10247,65536,32,2055.7,12.895,26507,3.8947,EAGLE3,5,8,32,tengyunw,1430.4,0.5.10,d35ed5b0339d

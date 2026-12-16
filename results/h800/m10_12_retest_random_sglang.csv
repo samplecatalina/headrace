@@ -1,0 +1,11 @@
+run_id,run,arm,engine,workload,requests,prompt_tokens,kv_pool_tokens,max_running,output_tok_s,span_s,output_tokens,spec_tokens_per_round,spec_algorithm,spec_steps,spec_topk,spec_draft_tokens,draft_head,sm_mhz_mean,sglang_version,git_commit
+20261215T121854,0,standalone,sglang,unique,256,131072,65536,64,2176.3,15.057,32768,3.1483,STANDALONE,4,1,5,,1588.93,0.5.10,d35ed5b0339d
+20261215T121854,1,standalone,sglang,unique,256,131072,65536,64,2174.5,15.069,32768,3.1483,STANDALONE,4,1,5,,1594.14,0.5.10,d35ed5b0339d
+20261215T121854,2,standalone,sglang,unique,256,131072,65536,64,2187.8,14.977,32768,3.1483,STANDALONE,4,1,5,,1557.93,0.5.10,d35ed5b0339d
+20261215T121854,3,standalone,sglang,unique,256,131072,65536,64,2185.8,14.991,32768,3.1483,STANDALONE,4,1,5,,1555.18,0.5.10,d35ed5b0339d
+20261215T121854,4,standalone,sglang,unique,256,131072,65536,64,2185.6,14.993,32768,3.1483,STANDALONE,4,1,5,,1543.97,0.5.10,d35ed5b0339d
+20261215T122130,0,eagle3_auto,sglang,unique,256,131072,65536,64,2233.8,14.669,32768,1.8155,EAGLE3,3,1,4,tengyunw,1548.75,0.5.10,d35ed5b0339d
+20261215T122130,1,eagle3_auto,sglang,unique,256,131072,65536,64,2233.0,14.675,32768,1.8155,EAGLE3,3,1,4,tengyunw,1547.14,0.5.10,d35ed5b0339d
+20261215T122130,2,eagle3_auto,sglang,unique,256,131072,65536,64,2232.4,14.678,32768,1.8155,EAGLE3,3,1,4,tengyunw,1529.46,0.5.10,d35ed5b0339d
+20261215T122130,3,eagle3_auto,sglang,unique,256,131072,65536,64,2228.1,14.707,32768,1.8155,EAGLE3,3,1,4,tengyunw,1527.86,0.5.10,d35ed5b0339d
+20261215T122130,4,eagle3_auto,sglang,unique,256,131072,65536,64,2220.9,14.754,32768,1.8155,EAGLE3,3,1,4,tengyunw,1570.18,0.5.10,d35ed5b0339d

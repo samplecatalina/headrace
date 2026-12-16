@@ -1,0 +1,140 @@
+{
+  "created": "2026-12-15T01:36:32+00:00",
+  "rounds": 5,
+  "scale": 1.0,
+  "iterations": {
+    "block_tables": 800000,
+    "dict_churn": 650000,
+    "sort_tuples": 50000,
+    "kwargs_calls": 1500000,
+    "int_arith": 1600000,
+    "listcomp_sum": 200000
+  },
+  "interps": {
+    "venv": "/opt/uv-python/cpython-3.12.12-linux-x86_64-gnu/bin/python3.12"
+  },
+  "order": [
+    [
+      "venv"
+    ],
+    [
+      "venv"
+    ],
+    [
+      "venv"
+    ],
+    [
+      "venv"
+    ],
+    [
+      "venv"
+    ]
+  ],
+  "kernels": {
+    "venv": {
+      "block_tables": {
+        "ns_per_iter": [
+          248.33045875,
+          260.00174125,
+          244.01604875,
+          244.63169875,
+          247.97124875
+        ],
+        "median": 247.97124875,
+        "range": 0.0644659111916498
+      },
+      "dict_churn": {
+        "ns_per_iter": [
+          310.2186646153846,
+          303.8300723076923,
+          306.6672938461538,
+          305.4634738461539,
+          306.23421692307693
+        ],
+        "median": 306.23421692307693,
+        "range": 0.02086178472112755
+      },
+      "sort_tuples": {
+        "ns_per_iter": [
+          3908.9734,
+          3966.53336,
+          3971.42554,
+          3931.48672,
+          3978.19242
+        ],
+        "median": 3966.53336,
+        "range": 0.01745075957208135
+      },
+      "kwargs_calls": {
+        "ns_per_iter": [
+          114.75359933333333,
+          120.90105866666667,
+          118.32782533333334,
+          115.34532266666666,
+          114.946058
+        ],
+        "median": 115.34532266666666,
+        "range": 0.05329613018725277
+      },
+      "int_arith": {
+        "ns_per_iter": [
+          129.71416,
+          128.98869125,
+          130.920436875,
+          128.61601375,
+          129.694953125
+        ],
+        "median": 129.694953125,
+        "range": 0.01776802465689622
+      },
+      "listcomp_sum": {
+        "ns_per_iter": [
+          1025.11582,
+          1015.342665,
+          1037.0777,
+          1018.578855,
+          1038.945585
+        ],
+        "median": 1025.11582,
+        "range": 0.02302463735268462
+      }
+    }
+  },
+  "checksums": {
+    "venv": {
+      "block_tables": 1007587500,
+      "dict_churn": 327506432,
+      "sort_tuples": 1603125,
+      "kwargs_calls": 193895600,
+      "int_arith": 110529386,
+      "listcomp_sum": 320000000
+    }
+  },
+  "checksums_agree": true,
+  "interpreters": {
+    "venv": {
+      "version": "3.12.12 (main, Jan 27 2026, 23:58:14) [Clang 21.1.4 ]",
+      "executable": "/opt/uv-python/cpython-3.12.12-linux-x86_64-gnu/bin/python3.12",
+      "implementation": "CPython",
+      "compiler": "Clang 21.1.4 ",
+      "sysconfig": {
+        "CONFIG_ARGS": "'--build=x86_64-unknown-linux-gnu' '--host=x86_64-unknown-linux-gnu' '--prefix=/install' '--with-openssl=/tools/deps' '--with-system-expat' '--with-system-libmpdec' '--without-ensurepip' '--with-readline=editline' '--enable-static-libpython-for-interpreter' '--enable-shared' '--enable-optimizations' '--enable-bolt' '--with-lto' '--with-build-python=/tools/host/bin/python3.12' '--with-dbmliborder=bdb' 'build_alias=x86_64-unknown-linux-gnu' 'host_alias=x86_64-unknown-linux-gnu' 'PKG_CONFIG=pkg-config --static' 'PKG_CONFIG_PATH=/tools/deps/share/pkgconfig:/tools/deps/lib/pkgconfig' 'CC=clang' 'CFLAGS=-O3 -fPIC ' 'LDFLAGS= -Wl,--exclude-libs,ALL -LModules/_hacl' 'CPPFLAGS=-O3 -fPIC ' 'PROFILE_TASK=-m test --pgo'",
+        "PY_CFLAGS": "-fno-strict-overflow -Wsign-compare -Wunreachable-code -DNDEBUG -g -O3 -Wall -O3 -fPIC",
+        "PY_CFLAGS_NODIST": "-flto=thin -g -fno-pie -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-instr-use=/build/Python-3.12.12/code.profclangd -I./Include/internal",
+        "Py_ENABLE_SHARED": 1,
+        "LDFLAGS": "-Wl,--exclude-libs,ALL -LModules/_hacl",
+        "CC": "cc -pthread"
+      }
+    }
+  },
+  "host": {
+    "cpu_count": 176,
+    "cgroup_cpu_max": "2000000 100000",
+    "cpu_model": "Intel(R) Xeon(R) Platinum 8458P",
+    "cpu_mhz_mean": 2700.0,
+    "platform": "Linux-5.15.0-78-generic-x86_64-with-glibc2.35"
+  },
+  "ratios": {},
+  "kernel_ratios": {},
+  "judge": null
+}

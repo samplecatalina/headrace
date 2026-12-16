@@ -1,0 +1,281 @@
+{
+  "run_id": "20261215T115856",
+  "config": {
+    "url": "http://127.0.0.1:18000",
+    "server_kind": "miniserve",
+    "label": "miniserve-fused",
+    "model_name": "Qwen/Qwen3-0.6B",
+    "tokenizer": "/cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca",
+    "concurrency": [
+      1024
+    ],
+    "scenario": [
+      "D(1024,256)"
+    ],
+    "max_time_per_run": 2,
+    "max_requests_per_run": 16384,
+    "warmup_s": 30.0,
+    "sampling": {
+      "temperature": 0,
+      "ignore_eos": true
+    },
+    "server_engine": null,
+    "server_version": null,
+    "wait_s": 600.0,
+    "out": "m10_2_retest_serving_06b",
+    "results_dir": "results/h800",
+    "preflight_json": "/root/autodl-tmp/logs/m10_2_preflight.json",
+    "fail_on_errors": false,
+    "allow_dirty": false,
+    "image": "genai-bench-0.0.5 packages:78e72f489446fa80"
+  },
+  "environment": {
+    "client": "genai-bench genai-bench version 0.0.5",
+    "cpu": "Intel(R) Xeon(R) Platinum 8458P",
+    "torch": "2.9.1+cu128",
+    "cuda": "12.8",
+    "flashinfer": "0.6.7.post3",
+    "gpu": "NVIDIA H800 PCIe",
+    "gpu_memory_bytes": 85017624576,
+    "git_commit": "d35ed5b0339d761ee4e2a069b9c074f678c6f62e",
+    "git_dirty": false,
+    "client_open_files_limit": 65535,
+    "instance": "a23",
+    "server_env": {
+      "engine": "miniserve-fused",
+      "env_ref": "miniserve uv.lock:21b2d9e45ec4bd1a",
+      "startup": "",
+      "log": "m10_2_server_06b_miniserve-fused_115846.log"
+    }
+  },
+  "preflight": {
+    "idle_gpu": {
+      "t": 34181182.06600316,
+      "name": "NVIDIA H800 PCIe",
+      "sm_mhz": 345,
+      "mem_mhz": 1593,
+      "temp_c": 35,
+      "power_w": 49.79,
+      "power_limit_w": 350.0,
+      "reasons": "0x0000000000000001",
+      "util": 0,
+      "mem_used_mib": 0,
+      "mem_util": 0
+    },
+    "idle_power_limit_w": [
+      350.0,
+      350.0,
+      350.0,
+      350.0,
+      350.0,
+      350.0
+    ],
+    "power_max_limit_w": 350.0,
+    "host": null
+  },
+  "warmup": {
+    "seconds": 30.0,
+    "ratio": 0.25,
+    "note": "genai-bench discards this fraction of every run; both sides of a comparison use the same seconds"
+  },
+  "gpu_during_runs": {
+    "num_samples": 250,
+    "sm_mhz": {
+      "min": 1320,
+      "max": 1755,
+      "mean": 1598.34
+    },
+    "mem_mhz": {
+      "min": 1593,
+      "max": 1593,
+      "mean": 1593.0
+    },
+    "temp_c": {
+      "min": 42,
+      "max": 59,
+      "mean": 54.29
+    },
+    "power_w": {
+      "min": 82.73,
+      "max": 360.61,
+      "mean": 284.79
+    },
+    "power_limit_w": {
+      "min": 350.0,
+      "max": 350.0,
+      "mean": 350.0
+    },
+    "clocks_event_reasons": [
+      "0x0000000000000000",
+      "0x0000000000000004"
+    ],
+    "mem_util_pct": {
+      "min": 0,
+      "max": 100,
+      "mean": 69.09
+    }
+  },
+  "per_concurrency": {
+    "c1024": {
+      "engine": {
+        "steps": 2374,
+        "prefill_steps": 1,
+        "decode_steps": 956,
+        "mixed_steps": 1417,
+        "decode_rows": 1143772,
+        "steps_with_decode": 2373,
+        "prefill_tokens": 5003052,
+        "preemptions": 394,
+        "running_batch_mean": 481.99,
+        "running_at_end": 0,
+        "waiting_at_end": 0
+      },
+      "gpu_while_loaded": {
+        "num_samples": 187,
+        "util_min": 50,
+        "sm_mhz": {
+          "min": 1320,
+          "max": 1740,
+          "mean": 1548.77
+        },
+        "temp_c": {
+          "min": 47,
+          "max": 59,
+          "mean": 56.16
+        },
+        "power_w": {
+          "min": 250.86,
+          "max": 360.61,
+          "mean": 335.77
+        },
+        "power_limit_w": {
+          "min": 350.0,
+          "max": 350.0,
+          "mean": 350.0
+        },
+        "clocks_event_reasons": [
+          "0x0000000000000004"
+        ]
+      },
+      "gpu": {
+        "num_samples": 249,
+        "sm_mhz": {
+          "min": 1320,
+          "max": 1755,
+          "mean": 1597.71
+        },
+        "mem_mhz": {
+          "min": 1593,
+          "max": 1593,
+          "mean": 1593.0
+        },
+        "temp_c": {
+          "min": 42,
+          "max": 59,
+          "mean": 54.33
+        },
+        "power_w": {
+          "min": 82.73,
+          "max": 360.61,
+          "mean": 285.6
+        },
+        "power_limit_w": {
+          "min": 350.0,
+          "max": 350.0,
+          "mean": 350.0
+        },
+        "clocks_event_reasons": [
+          "0x0000000000000000",
+          "0x0000000000000004"
+        ],
+        "mem_util_pct": {
+          "min": 0,
+          "max": 100,
+          "mean": 69.37
+        }
+      },
+      "kept": [
+        "D1024_256_text-to-text_num_concurrency_1024_time_120s.json"
+      ],
+      "dropped": [
+        "c1024_summary.xlsx",
+        "interim_D1024_256_output_speed_vs_throughput.png",
+        "traffic_scenario_Error Rates by HTTP Status vs Concurrency.png",
+        "traffic_scenario_Mean E2E Latency per Request vs RPS.png",
+        "traffic_scenario_Output Inference Speed per Request vs Output Throughput of Server.png",
+        "traffic_scenario_Output Inference Speed per Request vs Total Throughput Input + Output of Server.png",
+        "traffic_scenario_P90 E2E Latency per Request vs RPS.png",
+        "traffic_scenario_P99 E2E Latency per Request vs RPS.png",
+        "traffic_scenario_TTFT vs Output Throughput of Server.png",
+        "traffic_scenario_TTFT vs Total Throughput Input + Output of Server.png",
+        "traffic_scenario_combined_plots_2x4.png"
+      ]
+    }
+  },
+  "fairness": {
+    "client": "genai-bench genai-bench version 0.0.5",
+    "client_host": "a23",
+    "server": "miniserve",
+    "server_host": "127.0.0.1",
+    "server_engine": {
+      "attention": "paged",
+      "max_running": 1024,
+      "max_prefill_tokens": 16384,
+      "chunked_prefill_size": 4096,
+      "schedule_policy": "fcfs",
+      "overlap": true,
+      "radix": true,
+      "kv_pool_tokens": 592784,
+      "kv_pool_blocks": 37049,
+      "block_size": 16,
+      "block_backend": "python",
+      "cuda_graph": true,
+      "cuda_graph_buckets": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        128,
+        256,
+        512
+      ],
+      "cuda_graph_bytes": 379229696,
+      "cuda_graph_capture_s": 0.32,
+      "dtype": "bfloat16",
+      "fused_ops": true
+    },
+    "server_runtime": {
+      "torch": "2.9.1+cu128",
+      "cuda": "12.8",
+      "flashinfer": "0.6.7.post3",
+      "gpu": "NVIDIA H800 PCIe",
+      "gpu_memory_bytes": 85017624576,
+      "git_commit": "d35ed5b0339d761ee4e2a069b9c074f678c6f62e",
+      "git_dirty": false
+    },
+    "model": {
+      "repo_id": "Qwen/Qwen3-0.6B",
+      "revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+      "path": "/root/autodl-tmp/cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca"
+    },
+    "sampling": {
+      "temperature": 0,
+      "ignore_eos": true
+    },
+    "scenarios": [
+      "D(1024,256)"
+    ],
+    "concurrency": [
+      1024
+    ],
+    "warmup_s": 30.0,
+    "warmup_ratio": 0.25,
+    "image": "genai-bench-0.0.5 packages:78e72f489446fa80",
+    "cpu": "Intel(R) Xeon(R) Platinum 8458P",
+    "blueprint_commit": "9a91cfafe754aa85daee49998176275667eb58f2"
+  },
+  "raw": "m10_2_retest_serving_06b.20261215T115856.genai-bench"
+}

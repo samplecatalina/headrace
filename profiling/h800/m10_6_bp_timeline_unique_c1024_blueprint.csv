@@ -1,0 +1,2 @@
+run_id,run,arm,workload,requests,prompt_tokens,kv_pool_tokens,ttft_p50_ms,ttft_p95_ms,e2e_mean_ms,e2e_p99_ms,itl_p50_ms,itl_p99_ms,itl_max_ms,output_tok_s,span_s,output_tokens,blueprint_commit,git_commit,sm_mhz_mean
+20261215T124925,0,minisgl,unique,4624,591872,592784,7211.36,14234.31,9747.8,16388.1,30.77,125.32,599.71,27087.0,16.388,443904,9a91cfafe754,d35ed5b0339d,1721.4

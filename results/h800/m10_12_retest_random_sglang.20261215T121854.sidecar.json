@@ -1,0 +1,346 @@
+{
+  "run_id": "20261215T121854",
+  "config": {
+    "workload": "/root/autodl-tmp/cache/m10_12_random_c64.json",
+    "arm": "standalone",
+    "out": "m10_12_retest_random_sglang",
+    "max_running": 64,
+    "gamma": 4,
+    "eagle_head": "tengyunw",
+    "tree": null,
+    "kv_pool_tokens": 65536,
+    "chunked_prefill_size": 2048,
+    "max_prefill_tokens": 8192,
+    "rounds": 5,
+    "warmup_min_s": 30.0,
+    "warmup_max_s": 1800.0,
+    "text_acceptance": false,
+    "results_dir": "results/h800",
+    "caliber": {
+      "out": "/root/autodl-tmp/cache/m10_12_random_c64.json",
+      "model": "8B",
+      "draft": "0.6B",
+      "max_running": 64,
+      "requests": 256,
+      "prefix_len": 480,
+      "suffix_len": 32,
+      "output_len": 128,
+      "workload_seed": 0,
+      "workload": "unique"
+    },
+    "engine_args": {
+      "model_path": "/root/autodl-tmp/cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6255188de91218",
+      "dtype": "bfloat16",
+      "attention_backend": "flashinfer",
+      "max_running_requests": "64",
+      "cuda_graph_max_bs": "64",
+      "max_total_tokens": "65536",
+      "chunked_prefill_size": "2048",
+      "max_prefill_tokens": "8192",
+      "skip_tokenizer_init": "True",
+      "log_level": "warning",
+      "disable_piecewise_cuda_graph": "True",
+      "speculative_algorithm": "STANDALONE",
+      "speculative_draft_model_path": "/root/autodl-tmp/cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca",
+      "speculative_num_steps": "4",
+      "speculative_eagle_topk": "1",
+      "speculative_num_draft_tokens": "5"
+    },
+    "engine": {
+      "max_running_requests": 64,
+      "cuda_graph_max_bs": 64,
+      "max_total_tokens": 65536,
+      "chunked_prefill_size": 2048,
+      "speculative_algorithm": "STANDALONE",
+      "speculative_num_steps": 4,
+      "speculative_eagle_topk": 1,
+      "speculative_num_draft_tokens": 5,
+      "attention_backend": "flashinfer"
+    },
+    "eagle3_head": null
+  },
+  "environment": {
+    "git_commit": "d35ed5b0339d761ee4e2a069b9c074f678c6f62e",
+    "git_dirty": false,
+    "python": "3.12.3",
+    "torch": "2.9.1+cu129",
+    "cuda": "12.9",
+    "flashinfer": "0.6.7.post2",
+    "driver": "580.82.07",
+    "cpu": "Intel(R) Xeon(R) Platinum 8458P",
+    "uv_lock_sha256": "21b2d9e45ec4bd1a298d660d4fe2155fe2241ed10ea4e5ea16792d66ac4c43c4",
+    "cxx": "g++ (Ubuntu 11.4.0-1ubuntu1~22.04) 11.4.0",
+    "nvcc": "Build cuda_12.9.r12.9/compiler.36037853_0",
+    "image_id": "miniserve-h800-cuda12.9",
+    "instance": "a23",
+    "python_env_sha256": "ee5522824a47a2278ebeaa98db4bf4025fdc348153c0a961d54537041bb0bfc4",
+    "python_env_ref": "sglang-v0.5.10 packages:02bd9f9b5723008c image:f3558f08ca2b8c61",
+    "gate": "pass",
+    "open_files_limit": 65535,
+    "sglang": "0.5.10"
+  },
+  "preflight": {
+    "idle_gpu": {
+      "t": 34187914.25969026,
+      "name": "NVIDIA H800 PCIe",
+      "sm_mhz": 345,
+      "mem_mhz": 1593,
+      "temp_c": 44,
+      "power_w": 51.94,
+      "power_limit_w": 350.0,
+      "reasons": "0x0000000000000001",
+      "util": 0,
+      "mem_used_mib": 0,
+      "mem_util": 0
+    },
+    "idle_power_limit_w": [
+      350.0,
+      350.0,
+      350.0,
+      350.0,
+      350.0,
+      350.0
+    ],
+    "power_max_limit_w": 350.0,
+    "host": null
+  },
+  "warmup": {
+    "seconds": 45.1,
+    "runs": 3,
+    "settled_by": "run",
+    "gpu": {
+      "num_samples": 86,
+      "sm_mhz": {
+        "min": 1170,
+        "max": 1755,
+        "mean": 1562.09
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 38,
+        "max": 56,
+        "mean": 49.94
+      },
+      "power_w": {
+        "min": 84.35,
+        "max": 348.77,
+        "mean": 298.58
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 0,
+        "max": 63,
+        "mean": 48.7
+      }
+    }
+  },
+  "gpu_during_runs": [
+    {
+      "run": 0,
+      "arm": "standalone",
+      "num_samples": 28,
+      "sm_mhz": {
+        "min": 1245,
+        "max": 1755,
+        "mean": 1588.93
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 51,
+        "max": 57,
+        "mean": 55.29
+      },
+      "power_w": {
+        "min": 227.48,
+        "max": 340.3,
+        "mean": 309.59
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 31,
+        "max": 62,
+        "mean": 51.89
+      }
+    },
+    {
+      "run": 1,
+      "arm": "standalone",
+      "num_samples": 29,
+      "sm_mhz": {
+        "min": 1170,
+        "max": 1755,
+        "mean": 1594.14
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 52,
+        "max": 58,
+        "mean": 55.79
+      },
+      "power_w": {
+        "min": 219.24,
+        "max": 347.4,
+        "mean": 306.59
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 11,
+        "max": 61,
+        "mean": 50.52
+      }
+    },
+    {
+      "run": 2,
+      "arm": "standalone",
+      "num_samples": 29,
+      "sm_mhz": {
+        "min": 1215,
+        "max": 1755,
+        "mean": 1557.93
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 53,
+        "max": 59,
+        "mean": 57.0
+      },
+      "power_w": {
+        "min": 219.63,
+        "max": 342.54,
+        "mean": 308.5
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 5,
+        "max": 62,
+        "mean": 52.21
+      }
+    },
+    {
+      "run": 3,
+      "arm": "standalone",
+      "num_samples": 28,
+      "sm_mhz": {
+        "min": 1095,
+        "max": 1755,
+        "mean": 1555.18
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 53,
+        "max": 59,
+        "mean": 57.29
+      },
+      "power_w": {
+        "min": 224.74,
+        "max": 340.68,
+        "mean": 312.26
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 10,
+        "max": 63,
+        "mean": 51.86
+      }
+    },
+    {
+      "run": 4,
+      "arm": "standalone",
+      "num_samples": 29,
+      "sm_mhz": {
+        "min": 1185,
+        "max": 1755,
+        "mean": 1543.97
+      },
+      "mem_mhz": {
+        "min": 1593,
+        "max": 1593,
+        "mean": 1593.0
+      },
+      "temp_c": {
+        "min": 54,
+        "max": 60,
+        "mean": 57.62
+      },
+      "power_w": {
+        "min": 220.97,
+        "max": 346.78,
+        "mean": 308.66
+      },
+      "power_limit_w": {
+        "min": 350.0,
+        "max": 350.0,
+        "mean": 350.0
+      },
+      "clocks_event_reasons": [
+        "0x0000000000000000",
+        "0x0000000000000004"
+      ],
+      "mem_util_pct": {
+        "min": 6,
+        "max": 63,
+        "mean": 50.97
+      }
+    }
+  ]
+}

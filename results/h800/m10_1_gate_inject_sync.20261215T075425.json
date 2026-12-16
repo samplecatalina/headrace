@@ -1,0 +1,189 @@
+{
+  "caliber": "h800",
+  "device": "NVIDIA H800 PCIe",
+  "instance": "a23",
+  "reference_commit": "0c6cd45812d5e8e492d7df55f58251be02ec4d1a",
+  "current_commit": "c7541d41a702e152438687eb59560e27d526b78a",
+  "current_from": "worktree",
+  "inject": "sync",
+  "shrink": null,
+  "tolerance": 0.05,
+  "unsteady": 0.025,
+  "order": [
+    "reference",
+    "current",
+    "current",
+    "reference"
+  ],
+  "started": "2026-12-15T08:12:18+08:00",
+  "elapsed_s": 727.3,
+  "host_before": "(not recorded)",
+  "host_after": "(not recorded)",
+  "arms": {
+    "h800_06b_unique": {
+      "args": [
+        "--model",
+        "0.6B",
+        "--workload",
+        "unique",
+        "--groups",
+        "64",
+        "--per-group",
+        "16",
+        "--prefix-len",
+        "96",
+        "--suffix-len",
+        "32",
+        "--output-len",
+        "256",
+        "--max-running",
+        "256",
+        "--cuda-graph-max-bs",
+        "256",
+        "--kv-pool-tokens",
+        "335000",
+        "--rounds",
+        "3",
+        "--warmup-min-s",
+        "30"
+      ],
+      "reference": {
+        "median_tok_s": 23218.9,
+        "processes": [
+          {
+            "tok_s": 23238.7,
+            "runs": [
+              23234.4,
+              23238.7,
+              23238.7
+            ],
+            "spread": 0.0002,
+            "commit": "0c6cd45812d5"
+          },
+          {
+            "tok_s": 23197.8,
+            "runs": [
+              23194.5,
+              23197.8,
+              23203.4
+            ],
+            "spread": 0.0004,
+            "commit": "0c6cd45812d5"
+          }
+        ]
+      },
+      "current": {
+        "median_tok_s": 19804.85,
+        "processes": [
+          {
+            "tok_s": 19801.6,
+            "runs": [
+              19710.1,
+              19801.6,
+              19817.9
+            ],
+            "spread": 0.0054,
+            "commit": "c7541d41a702"
+          },
+          {
+            "tok_s": 19808.1,
+            "runs": [
+              19721.0,
+              19808.1,
+              19810.5
+            ],
+            "spread": 0.0045,
+            "commit": "c7541d41a702"
+          }
+        ]
+      },
+      "ratio": 0.853,
+      "reference_moved": 0.0018,
+      "verdict": "fail"
+    },
+    "h800_06b_shared": {
+      "args": [
+        "--model",
+        "0.6B",
+        "--workload",
+        "shared",
+        "--groups",
+        "64",
+        "--per-group",
+        "16",
+        "--prefix-len",
+        "512",
+        "--suffix-len",
+        "32",
+        "--output-len",
+        "256",
+        "--max-running",
+        "256",
+        "--cuda-graph-max-bs",
+        "256",
+        "--kv-pool-tokens",
+        "335000",
+        "--rounds",
+        "3",
+        "--warmup-min-s",
+        "30"
+      ],
+      "reference": {
+        "median_tok_s": 20519.65,
+        "processes": [
+          {
+            "tok_s": 20560.3,
+            "runs": [
+              20216.7,
+              20560.3,
+              20561.9
+            ],
+            "spread": 0.0168,
+            "commit": "0c6cd45812d5"
+          },
+          {
+            "tok_s": 20509.0,
+            "runs": [
+              20250.7,
+              20509.0,
+              20530.3
+            ],
+            "spread": 0.0136,
+            "commit": "0c6cd45812d5"
+          }
+        ]
+      },
+      "current": {
+        "median_tok_s": 17685.1,
+        "processes": [
+          {
+            "tok_s": 17689.0,
+            "runs": [
+              17430.7,
+              17689.0,
+              17785.2
+            ],
+            "spread": 0.02,
+            "commit": "c7541d41a702"
+          },
+          {
+            "tok_s": 17681.2,
+            "runs": [
+              17489.9,
+              17681.2,
+              17717.3
+            ],
+            "spread": 0.0129,
+            "commit": "c7541d41a702"
+          }
+        ]
+      },
+      "ratio": 0.8619,
+      "reference_moved": 0.0025,
+      "verdict": "fail"
+    }
+  },
+  "max_deviation": 0.147,
+  "verdict": "fail",
+  "exit_code": 1
+}
